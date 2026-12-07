@@ -748,7 +748,9 @@ console.log("\n[8] missing-index UX (live, scratch dirs only)");
   // Steer the cache-dir discovery into the scratch dir, per OS (port Phase
   // 4): LOCALAPPDATA on Windows, XDG_CACHE_HOME on Linux - both hold no
   // index*.json, so the chain falls through to the embedded placeholder.
-  const noCacheEnv = IS_WIN ? { LOCALAPPDATA: emptyDir } : { XDG_CACHE_HOME: emptyDir };
+  const noCacheEnv = IS_WIN
+    ? { LOCALAPPDATA: emptyDir, PBMCP_AUTO_INDEX: "0" }
+    : { XDG_CACHE_HOME: emptyDir, PBMCP_AUTO_INDEX: "0" };
 
   // [A] explicit env -> missing file
   {

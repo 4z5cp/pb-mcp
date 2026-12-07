@@ -285,9 +285,33 @@ Procedure DocsIndexInit()
   ; entry wins.
   gCmdCount = JSONArraySize(cmds)
   gRefCount = JSONArraySize(refs)
-  If gCmdCount = 0 And embedded
-    ; Embedded placeholder is empty; fall back to newest index-*.json in cache dir.
-    Protected cachePath$ = DocsFindNewestIndex(ConfigCacheDir())
+  If embedded
+    ; Ensure cache/index-<ver>.json is up to date when auto-indexing is on.
+    ; Use it when the embedded index is empty OR older than the installed PB.
+    Protected cachePath$ = ""
+    Protected autoPath.String, autoBuilt.Integer
+    If GetEnvironmentVariable("PBMCP_AUTO_INDEX") <> "0"
+      If IdxAutoEnsureCacheIndex(@autoPath, @autoBuilt) And autoPath\s <> ""
+        Protected embVerScore.i = IdxVersionScore(MemberStr(root, "purebasicVersion", ""))
+        Protected curVerScore.i = IdxVersionScore(ConfigVersion())
+        If gCmdCount = 0 Or curVerScore > embVerScore Or (curVerScore = embVerScore And autoBuilt\i)
+          cachePath$ = autoPath\s
+        EndIf
+      EndIf
+    EndIf
+
+    If cachePath$ = "" And gCmdCount = 0
+      ; Prefer an index matching the active PB version, then fall back to newest mtime.
+      Protected ver$ = ConfigVersion()
+      If ver$ <> ""
+        Protected verCache$ = PathJoin(ConfigCacheDir(), "index-" + ver$ + ".json")
+        If FileSize(verCache$) > 200 : cachePath$ = verCache$ : EndIf
+      EndIf
+      If cachePath$ = ""
+        cachePath$ = DocsFindNewestIndex(ConfigCacheDir())
+      EndIf
+    EndIf
+
     If cachePath$ <> ""
       Protected jc.i = LoadJSON(#PB_Any, cachePath$)
       If jc

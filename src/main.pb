@@ -29,13 +29,14 @@ XIncludeFile "jsonrpc.pb"   ; HandleLine + response builders (declares tool hook
 XIncludeFile "config.pb"    ; PB home discovery, /VERSION detect, capability flags, ResolvePath
 XIncludeFile "ide_options.pb"; parse '; IDE Options' and .pbp project files into compiler flags
 XIncludeFile "metrics.pb"   ; JSONL metrics (needs config: ConfigCacheDir$, jsonrpc: JsonQ)
-XIncludeFile "docs_index.pb"; index load + search + lookup (needs config, jsonrpc MemberStr)
+XIncludeFile "html_scan.pb" ; HTML scanner + scan CLI mode (needed by index_builder)
+XIncludeFile "index_builder.pb"; native docs index builder + freshness check (Help.zip/HTML/CHM)
+XIncludeFile "docs_index.pb"; index load + search + lookup (needs config, jsonrpc MemberStr, index_builder)
 XIncludeFile "tool_check.pb"; shared pipeline + pb_check (needs jsonrpc, config, metrics)
 XIncludeFile "tool_run.pb"  ; pb_run (needs tool_check's runner/temp-copy/parsing)
 XIncludeFile "ide_context.pb"; pbmcp sync hook + pb_ide_context tool
 XIncludeFile "parallels_bridge.pb"; macOS <-> Parallels Desktop Windows PureBasic bridge
 XIncludeFile "tools.pb"     ; registry + docs handlers (implements the hooks)
-XIncludeFile "html_scan.pb" ; HTML scanner + scan CLI mode
 XIncludeFile "http.pb"      ; optional localhost Streamable HTTP transport
 
 Procedure.i ParseHttpOptions(*port.Integer, *authPath.String, *allowCompiler.Integer, *error.String)
@@ -151,10 +152,10 @@ CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
   EndIf
 CompilerEndIf
 
-If ProgramParameter(0) <> "http" And ProgramParameter(0) <> "sync"
+If ProgramParameter(0) <> "http" And ProgramParameter(0) <> "sync" And ProgramParameter(0) <> "index"
   StdinCapture()   ; MUST precede OpenConsole() - PB's Linux OpenConsole
                   ; dup()s stdin to an internal fd and CLOSES fd 0 (see
-                  ; console.pb); no-op on Windows. HTTP/sync do not capture stdin.
+                  ; console.pb); no-op on Windows. HTTP/sync/index do not capture stdin.
 EndIf
 If OpenConsole() = 0 : End 1 : EndIf
 
@@ -196,6 +197,8 @@ If arg$ = "scan"
   RunScanMode()
 ElseIf arg$ = "version" Or arg$ = "--version" Or arg$ = "-v"
   RunVersionMode()
+ElseIf arg$ = "index"
+  RunIndexMode()
 ElseIf arg$ = "test"
   RunFile(ProgramParameter(1))
 ElseIf arg$ = "http"
@@ -208,6 +211,7 @@ ElseIf arg$ = "http"
     End 2
   EndIf
   gHttpAllowCompilerTools = httpAllowCompiler\i
+  If DocsPreloadOn() : ConfigInit() : EndIf
   DocsPreloadStart()
   If Not HttpServe(httpPort\i)
     DocsPreloadStop()
@@ -216,6 +220,7 @@ ElseIf arg$ = "http"
 ElseIf arg$ = "sync"
   RunSyncMode()
 ElseIf arg$ = "serve" Or arg$ = ""
+  If DocsPreloadOn() : ConfigInit() : EndIf
   DocsPreloadStart()   ; background docs-index preload (serve mode only;
                        ; no-op unless enabled - PBMCP_PRELOAD=0 kills it)
   RunStdin()
