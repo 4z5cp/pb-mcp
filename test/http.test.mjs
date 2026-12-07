@@ -302,7 +302,7 @@ test("http-profile: default HTTP exposes only documentation tools and denies dir
   const names = JSON.parse(listed.body).result.tools.map((tool) => tool.name);
   assert.deepEqual(names, ["pb_docs_search", "pb_command"]);
   const before = tempDirs();
-  for (const name of ["pb_check", "pb_run", "pb_version"]) {
+  for (const name of ["pb_check", "pb_run", "pb_version", "pb_ide_context"]) {
     const denied = await post(server.port, request(2, "tools/call", { name, arguments: { file: "must-not-run.pb" } }), { "MCP-Protocol-Version": VERSION });
     assert.equal(denied.status, 200);
     assert.equal(JSON.parse(denied.body).result.isError, true);
@@ -325,7 +325,7 @@ test("http-profile: default HTTP exposes only documentation tools and denies dir
   const stdioMessages = stdio.stdout.trim().split(/\r?\n/).map((line) => JSON.parse(line));
   assert.deepEqual(JSON.parse(fullList.body).result.tools, stdioMessages.find((message) => message.id === 2).result.tools);
   const stdioInstructions = stdioMessages.find((message) => message.id === 1).result.instructions;
-  assert.equal(stdioInstructions, "Search before writing PureBasic (pb_docs_search, pb_command), verify every edit with pb_check, and use pb_run only for bounded console tests.");
+  assert.equal(stdioInstructions, "Use pb_ide_context to inspect the active PureBasic IDE file and cursor, search before writing PureBasic (pb_docs_search, pb_command), verify every edit with pb_check, and use pb_run only for bounded console tests.");
   const fullInit = await post(full.port, request(5, "initialize", { protocolVersion: VERSION, capabilities: {}, clientInfo: { name: "profile", version: "1" } }));
   assert.equal(JSON.parse(fullInit.body).result.instructions, stdioInstructions);
 });

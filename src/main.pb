@@ -32,6 +32,7 @@ XIncludeFile "metrics.pb"   ; JSONL metrics (needs config: ConfigCacheDir$, json
 XIncludeFile "docs_index.pb"; index load + search + lookup (needs config, jsonrpc MemberStr)
 XIncludeFile "tool_check.pb"; shared pipeline + pb_check (needs jsonrpc, config, metrics)
 XIncludeFile "tool_run.pb"  ; pb_run (needs tool_check's runner/temp-copy/parsing)
+XIncludeFile "ide_context.pb"; pbmcp sync hook + pb_ide_context tool
 XIncludeFile "tools.pb"     ; registry + docs handlers (implements the hooks)
 XIncludeFile "html_scan.pb" ; HTML scanner + scan CLI mode
 XIncludeFile "http.pb"      ; optional localhost Streamable HTTP transport
@@ -149,10 +150,10 @@ CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
   EndIf
 CompilerEndIf
 
-If ProgramParameter(0) <> "http"
+If ProgramParameter(0) <> "http" And ProgramParameter(0) <> "sync"
   StdinCapture()   ; MUST precede OpenConsole() - PB's Linux OpenConsole
                   ; dup()s stdin to an internal fd and CLOSES fd 0 (see
-                  ; console.pb); no-op on Windows. HTTP does not capture stdin.
+                  ; console.pb); no-op on Windows. HTTP/sync do not capture stdin.
 EndIf
 If OpenConsole() = 0 : End 1 : EndIf
 
@@ -207,6 +208,8 @@ ElseIf arg$ = "http"
     DocsPreloadStop()
     End 1
   EndIf
+ElseIf arg$ = "sync"
+  RunSyncMode()
 ElseIf arg$ = "serve" Or arg$ = ""
   DocsPreloadStart()   ; background docs-index preload (serve mode only;
                        ; no-op unless enabled - PBMCP_PRELOAD=0 kills it)

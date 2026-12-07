@@ -311,7 +311,7 @@ Procedure HandleLine(Raw$)
         SetJSONObject(info)
         SetJSONString(AddJSONMember(info, "name"), #SERVER_NAME$)
         SetJSONString(AddJSONMember(info, "version"), ServerVersionFull())
-        Protected instructions$ = "Search before writing PureBasic (pb_docs_search, pb_command), verify every edit with pb_check, and use pb_run only for bounded console tests."
+        Protected instructions$ = "Use pb_ide_context to inspect the active PureBasic IDE file and cursor, search before writing PureBasic (pb_docs_search, pb_command), verify every edit with pb_check, and use pb_run only for bounded console tests."
         If gHttpMode And Not gHttpAllowCompilerTools
           instructions$ = "Search the PureBasic documentation with pb_docs_search and pb_command. This HTTP server exposes documentation tools only; compiler and execution tools are unavailable."
         EndIf

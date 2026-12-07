@@ -440,6 +440,16 @@ Procedure ToolList(IdValue.i)
     "and the docs-index version (which PureBasic help the docs tools answer from). Takes no arguments.",
     #True, -1, -1)
   FinishSchema(schema)
+
+  ; 6. pb_ide_context - IDE hook snapshot reader
+  schema = AddTool(tools, "pb_ide_context", "PureBasic IDE context",
+    "Read the latest snapshot synced from PureBasic IDE (pbmcp sync): active file, main project file (.pb/.pbp), " +
+    "project root, cursor position, selected code, IDE compiler options, open files, and a numbered code window " +
+    "around the cursor.",
+    #True, #False, -1)
+  AddIntProp(GetJSONMember(schema, "properties"), "contextLines", "Lines to show above and below the cursor (default 25)", 0, 150)
+  AddBoolProp(GetJSONMember(schema, "properties"), "includeOpenFiles", "Include the list of open IDE files (default true)")
+  FinishSchema(schema)
   EndIf
 
   FinishResponse(json)
@@ -452,7 +462,7 @@ EndProcedure
 Procedure ToolDispatch(IdValue.i, Params.i)
   Protected name$ = MemberStr(Params, "name", "")
   Protected args.i = GetJSONMember(Params, "arguments")
-  If gHttpMode And Not gHttpAllowCompilerTools And (name$ = "pb_check" Or name$ = "pb_run" Or name$ = "pb_version")
+  If gHttpMode And Not gHttpAllowCompilerTools And (name$ = "pb_check" Or name$ = "pb_run" Or name$ = "pb_version" Or name$ = "pb_ide_context")
     SendTextResult(IdValue, "Tool unavailable in this HTTP profile: " + name$, #True)
     ProcedureReturn
   EndIf
@@ -467,6 +477,8 @@ Procedure ToolDispatch(IdValue.i, Params.i)
       ToolRun(IdValue, args)
     Case "pb_version"
       ToolVersion(IdValue, args)
+    Case "pb_ide_context"
+      ToolIdeContext(IdValue, args)
     Default
       SendTextResult(IdValue, "MCP error -32602: Tool " + name$ + " not found", #True)
   EndSelect
