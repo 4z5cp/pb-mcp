@@ -1,0 +1,192 @@
+# Настройка и использование `pbmcp` на macOS (PureBasic IDE + Antigravity + Parallels)
+
+`pbmcp` — единый нативный бинарник для macOS (Universal Binary `arm64` + `x86_64`), который связывает **PureBasic IDE**, CLI-агента **Antigravity (`agy`)** и (опционально) **Windows PureBasic** в виртуальной машине **Parallels Desktop** в один цикл разработки.
+
+---
+
+## 1. Сборка и установка на macOS
+
+### Сборка Universal Binary (`arm64` + `x86_64`)
+
+Из корня репозитория:
+
+```bash
+# Проверка кодировки и синтаксиса
+bash build.sh check
+
+# Сборка универсального бинарника ./pbmcp (требуются оба бандла: arm64 и x64)
+bash build.sh universal
+
+# Или сборка только под текущую архитектуру
+bash build.sh
+
+# Сборка автономного пакета в ./dist/
+bash make-dist.sh
+```
+
+Скрипт `build.sh` автоматически ищет установленные бандлы `/Applications/PureBasic*.app` (и `~/Applications/PureBasic*.app`), отдавая приоритет вашей архитектуре и более новой версии (например, `PureBasic 6.50 arm64.app`).
+
+### Установка в `/usr/local/bin` (по желанию)
+
+Чтобы не привязываться к пути репозитория, скопируйте бинарник или создайте символическую ссылку:
+
+```bash
+sudo cp dist/pbmcp /usr/local/bin/pbmcp
+```
+
+Проверка работы:
+
+```bash
+pbmcp version
+lipo -info /usr/local/bin/pbmcp
+```
+
+### Сборка индекса официальной справки (`pb_docs_search`, `pb_command`)
+
+Если в `~/.cache/purebasic-mcp/` ещё нет файла `index-*.json`, соберите индекс из локальной HTML-справки PureBasic (например, из `6.41`, где хранятся готовые HTML-страницы) и скопируйте его в каталог кэша:
+
+```bash
+mkdir -p ~/.cache/purebasic-mcp
+node tools/build-online-index.mjs "/Applications/PureBasic 6.41 arm64.app/Contents/Resources/help/purebasic" --out ~/.cache/purebasic-mcp/index-6.41.json --pb-version 6.41
+```
+
+Сервер `pbmcp` автоматически подхватит самый свежий `index-*.json` из `~/.cache/purebasic-mcp/`.
+
+---
+
+## 2. Подключение к Antigravity CLI (`agy`)
+
+Добавьте MCP-сервер в глобальный файл настроек `~/.gemini/config/mcp_config.json` (укажите актуальный путь к бинарнику — `/usr/local/bin/pbmcp` или `/path/to/pb-mcp/pbmcp`):
+
+```json
+{
+  "mcpServers": {
+    "purebasic": {
+      "command": "/usr/local/bin/pbmcp",
+      "args": ["serve"],
+      "env": {
+        "PBMCP_PARALLELS_VM": "Windows 11"
+      }
+    }
+  }
+}
+```
+
+> **Совет:** Чтобы в `agy` сразу действовали правила PureBasic-разработки, скопируйте папку `skills/purebasic` (или `dist/skills/purebasic`) в каталог пользовательских скиллов (`~/.gemini/config/skills/purebasic`).
+
+---
+
+## 3. Настройка «глаз» агента в PureBasic IDE (`pbmcp sync`)
+
+Откройте в PureBasic IDE меню **Tools → Configure Tools** и добавьте внешние инструменты.
+
+### Инструмент 1 (обязательный): синхронизация при сохранении (`Cmd+S`)
+
+- **Name:** `pbmcp sync (Save)`
+- **Commandline:** `/usr/local/bin/pbmcp` *(или `/path/to/pb-mcp/pbmcp`)*
+- **Arguments:**
+  ```text
+  sync --event save --file "%FILE" --cursor %CURSOR --selection %SELECTION --word "%WORD" --project "%PROJECT"
+  ```
+- **Event to trigger the tool:** `Source code saved`
+- **Опции справа:**
+  - `[x] Run hidden`
+  - `[x] Hide Tool from the Main menu`
+  - `[ ] Wait until tool quits` *(должно быть выключено, чтобы сохранение оставалось мгновенным)*
+
+### Инструмент 2 (обязательный): синхронизация перед запуском/компиляцией (`F5`)
+
+- **Name:** `pbmcp sync (Compile)`
+- **Commandline:** `/usr/local/bin/pbmcp`
+- **Arguments:**
+  ```text
+  sync --event compile --file "%FILE" --compilefile "%COMPILEFILE" --cursor %CURSOR --selection %SELECTION --word "%WORD" --project "%PROJECT"
+  ```
+- **Event to trigger the tool:** `Before Compile/Run`
+- **Опции справа:** `[x] Run hidden`, `[x] Hide Tool from the Main menu`
+
+### Инструмент 3 (по желанию): ручная синхронизация несохранённого выделения
+
+Позволяет передать в `agy` фрагмент кода и курсор без сохранения файла на диск:
+
+- **Name:** `pbmcp sync (Manual)`
+- **Commandline:** `/usr/local/bin/pbmcp`
+- **Arguments:**
+  ```text
+  sync --event manual --file "%FILE" --tempfile "%TEMPFILE" --cursor %CURSOR --selection %SELECTION --word "%WORD" --project "%PROJECT"
+  ```
+- **Event to trigger the tool:** `Menu or Shortcut` (назначьте удобную клавишу, например `Cmd+Option+S`)
+- **Опции справа:** `[x] Run hidden`
+
+### Как это работает
+
+При каждом срабатывании хук `pbmcp sync` без вывода в консоль атомарно обновляет файл снимка:
+
+```text
+~/.cache/purebasic-mcp/ide-context.json
+```
+
+Когда вы в терминале просите `agy` посмотреть, доработать или проверить текущий код, агент вызывает инструмент **`pb_ide_context`** и сразу получает:
+- открытый файл (`activeFile`), главный файл проекта (`mainFile`, включая автоопределение из `.pbp` или `; MainFile =`), корень проекта (`projectRoot`);
+- позицию курсора и слово под ним;
+- выделенный фрагмент кода;
+- окно исходного кода с нумерацией строк вокруг курсора (`>>>`);
+- список открытых вкладок и активные настройки компиляции IDE.
+
+---
+
+## 4. Автоматические флаги `; IDE Options` и `.pbp`, выбор компилятора
+
+Инструменты **`pb_check`** и **`pb_run`** автоматически считывают блок `; IDE Options = ...` из конца файла и настройки активной цели из файла проекта `.pbp` (параметр `projectFile`):
+
+- Поддерживаемые директивы: `; EnableThread` (`--thread`), `; SubSystem = ...` (`--subsystem`), `; ExecutableFormat = Console` (`--console`), `; EnableOnError` (`--linenumbering`), `; Optimizer` (`--optimizer`), `; Constant = NAME=VALUE` (`--constant`), а для Windows-сборок также `; EnableXP`, `; EnableAdmin`, `; EnableUser`, `; DPIAware` и `; ExecutableFormat = Shared .dll`.
+- При необходимости авточтение опций можно отключить параметром `useIdeOptions: false`.
+- Чтобы принудительно зафиксировать конкретную версию PureBasic на macOS вместо автопоиска, задайте переменную окружения:
+  - `PBMCP_PB_COMPILER="/Applications/PureBasic 6.41 arm64.app/Contents/Resources/compilers/pbcompiler"` **или**
+  - `PUREBASIC_HOME="/Applications/PureBasic 6.41 arm64.app/Contents/Resources"`.
+
+---
+
+## 5. Подключение Windows PureBasic в Parallels Desktop
+
+Если у вас запущена виртуальная машина Windows с установленным PureBasic (имя ВМ по умолчанию — `"Windows 11"`), агент `agy` на macOS может напрямую проверять и запускать Windows-код:
+
+- Вызов `pb_check` с `"target": "windows"` переносит копию проекта в общую папку `~/.cache/purebasic-mcp/win-stage` (видна из Windows как `C:\Mac\Home\...` или `\\Mac\Home\...`) и запускает реальный `pbcompiler.exe /CHECK` внутри ВМ через `prlctl exec`.
+- Вызов `pb_run` с `"target": "windows"` компилирует консольный `.exe` внутри ВМ, запускает его, перехватывает `stdout`/`stderr` и удаляет временные файлы.
+
+### Переменные окружения для моста Parallels
+
+| Переменная | По умолчанию | Назначение |
+| :--- | :--- | :--- |
+| `PBMCP_PARALLELS_VM` | `Windows 11` | Имя или UUID виртуальной машины Parallels |
+| `PBMCP_PARALLELS_WIN_PB` | *(автопоиск)* | Явный путь к `pbcompiler.exe` внутри Windows ВМ |
+| `PBMCP_PARALLELS_WIN_SHARE` | *(авто `C:\Mac\Home` / `\\Mac\Home`)* | Путь в Windows, соответствующий домашней папке macOS |
+| `PBMCP_PARALLELS_MAC_SHARE` | `$HOME` | Папка на macOS, расшаренная с Windows |
+| `PBMCP_PARALLELS_STAGE_DIR` | `~/.cache/purebasic-mcp/win-stage` | Общая папка для временного стейджинга |
+| `PBMCP_PARALLELS_DISABLE` | `0` | Поставьте `1`, чтобы отключить опрос ВМ в `pb_version` |
+
+### Синхронизация контекста из Windows PureBasic IDE (по желанию)
+
+Если вы редактируете код в Windows PureBasic IDE внутри Parallels (при расшаренной домашней папке Mac), соберите `pbmcp.exe` под Windows (`build.cmd`) и настройте в Windows IDE хук `pbmcp.exe sync` с переменной окружения:
+
+```text
+PUREBASIC_MCP_IDE_CONTEXT=\\Mac\Home\.cache\purebasic-mcp\ide-context.json
+```
+
+Инструмент `pb_ide_context` на macOS автоматически переведёт пути вида `\\Mac\Home\...` в локальные пути macOS.
+
+---
+
+## 6. Быстрая проверка и тесты
+
+```bash
+# Проверка обнаруженных компиляторов, индекса и ВМ Parallels
+pbmcp version
+
+# Полный набор приёмочных и модульных тестов
+node test/run_tests.mjs
+node --test test/project.test.mjs test/ide_options.test.mjs test/ide_context.test.mjs test/parallels.test.mjs test/http.test.mjs
+
+# Живой тест компиляции и запуска внутри работающей ВМ Parallels ("Windows 11")
+PBMCP_TEST_PARALLELS=1 node --test --test-name-pattern "live VM" test/parallels.test.mjs
+```
