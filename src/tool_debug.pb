@@ -652,17 +652,31 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
     ProcedureReturn
   EndIf
 
+  Protected normAbs$ = ProjectNormalizedPath(absFile$)
+  Protected snapApplies.i = #False
+  If snap\valid
+    If fileOut\s = ""
+      snapApplies = #True
+    ElseIf snap\mainFile <> "" And ProjectNormalizedPath(snap\mainFile) = normAbs$
+      snapApplies = #True
+    ElseIf snap\activeFile <> "" And ProjectNormalizedPath(snap\activeFile) = normAbs$
+      snapApplies = #True
+    ElseIf snap\projectRoot <> "" And ProjectPathWithin(normAbs$, ProjectNormalizedPath(snap\projectRoot))
+      snapApplies = #True
+    EndIf
+  EndIf
+
   Protected projectFile$ = ""
   If projFileOut\s <> ""
     projectFile$ = ResolvePath(projFileOut\s)
-  ElseIf snap\valid And snap\projectFile <> "" And FileSize(snap\projectFile) >= 0
+  ElseIf snapApplies And snap\projectFile <> "" And FileSize(snap\projectFile) >= 0
     projectFile$ = snap\projectFile
   EndIf
 
   Protected projectRoot$ = ""
   If projRootOut\s <> ""
     projectRoot$ = ResolvePath(projRootOut\s)
-  ElseIf snap\valid And snap\projectRoot <> "" And ProjectPathWithin(ProjectNormalizedPath(absFile$), ProjectNormalizedPath(snap\projectRoot))
+  ElseIf snapApplies And snap\projectRoot <> "" And ProjectPathWithin(normAbs$, ProjectNormalizedPath(snap\projectRoot))
     projectRoot$ = snap\projectRoot
   Else
     projectRoot$ = GetPathPart(absFile$)
@@ -670,7 +684,7 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
 
   ; Target selection: explicit -> IDE snapshot hostOs -> host OS.
   If targetLc$ = ""
-    If snap\valid And (snap\hostOs = "windows" Or snap\hostOs = "macos")
+    If snapApplies And (snap\hostOs = "windows" Or snap\hostOs = "macos")
       targetLc$ = snap\hostOs
     Else
       CompilerIf #PB_Compiler_OS = #PB_OS_Windows
@@ -722,7 +736,7 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
       compiler$ = winPb$
       If compilerOut\s <> ""
         compiler$ = compilerOut\s
-      ElseIf snap\valid And snap\hostOs = "windows" And snap\compilerPath <> ""
+      ElseIf snapApplies And snap\hostOs = "windows" And snap\compilerPath <> ""
         compiler$ = snap\compilerPath
       EndIf
     CompilerEndIf
@@ -730,7 +744,7 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
     CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
       Protected macCompErr.String
       Protected snapMacComp$ = ""
-      If snap\valid And snap\hostOs = "macos" : snapMacComp$ = snap\compilerPath : EndIf
+      If snapApplies And snap\hostOs = "macos" : snapMacComp$ = snap\compilerPath : EndIf
       compiler$ = DbgResolveMacCompiler(compilerOut\s, snapMacComp$, @macCompErr)
       If macCompErr\s <> ""
         SendTextResult(IdValue, macCompErr\s, #True)
@@ -762,8 +776,7 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
     If projectFile$ <> ""
       IdeOptionsParsePbp(projectFile$, @opts)
     EndIf
-    If snap\valid And snap\opts\hasOptions
-      Protected normAbs$ = ProjectNormalizedPath(absFile$)
+    If snapApplies And snap\opts\hasOptions
       Protected snapMatch.i = Bool((snap\mainFile <> "" And ProjectNormalizedPath(snap\mainFile) = normAbs$) Or
                                    (snap\activeFile <> "" And ProjectNormalizedPath(snap\activeFile) = normAbs$) Or
                                    (projectFile$ <> "" And snap\projectFile <> "" And ProjectNormalizedPath(snap\projectFile) = ProjectNormalizedPath(projectFile$)))

@@ -218,13 +218,22 @@ test("debug: inherits IDE options and overrides debugger flag independently", { 
 
 test("debug: uses IDE snapshot defaults when file argument is omitted", { concurrency: false }, async () => {
   const dir = scratch("pb-dbg-snap-");
+  const otherDir = scratch("pb-dbg-unrelated-");
   try {
     const src = join(dir, "snap_app.pb");
+    const unrelatedSrc = join(otherDir, "standalone.pb");
     const ctxPath = join(dir, "ide-context.json");
     writeFileSync(src, [
       "EnableExplicit",
       "OpenConsole()",
       'PrintN("from-snapshot thr=" + Str(#PB_Compiler_Thread) + " opt=" + Str(#MY_FLAG))',
+      "CloseConsole()",
+      "",
+    ].join("\n"));
+    writeFileSync(unrelatedSrc, [
+      "EnableExplicit",
+      "OpenConsole()",
+      'PrintN("unrelated thr=" + Str(#PB_Compiler_Thread))',
       "CloseConsole()",
       "",
     ].join("\n"));
@@ -258,9 +267,21 @@ test("debug: uses IDE snapshot defaults when file argument is omitted", { concur
       const res = await callTool("pb_debug_start", { startupWaitMs: 1500 });
       assert.equal(res.isError, false, res.text);
       assert.match(res.text, /from-snapshot thr=1 opt=99/);
+
+      // A standalone file outside the IDE projectRoot must NOT inherit snapshot options.
+      const resUnrelated = await callTool("pb_debug_start", {
+        file: unrelatedSrc,
+        console: true,
+        startupWaitMs: 1500,
+      });
+      assert.equal(resUnrelated.isError, false, resUnrelated.text);
+      assert.match(resUnrelated.text, /unrelated thr=0/);
+      assert.doesNotMatch(resUnrelated.text, /--thread \(IDE\)/);
+      assert.doesNotMatch(resUnrelated.text, /MY_FLAG/);
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    rmSync(otherDir, { recursive: true, force: true });
   }
 });
 
