@@ -157,6 +157,14 @@ pbmcp index --source "/Applications/PureBasic 6.41 arm64.app/Contents/Resources/
   - `PBMCP_PB_COMPILER="/Applications/PureBasic 6.41 arm64.app/Contents/Resources/compilers/pbcompiler"` **или**
   - `PUREBASIC_HOME="/Applications/PureBasic 6.41 arm64.app/Contents/Resources"`.
 
+### Живой запуск GUI/консольных программ с отладчиком (`pb_debug_start`, `pb_debug_read`, `pb_debug_stop`)
+
+Если нужно запустить GUI-приложение (окно открывается на экране как обычно), а агенту — видеть вывод `Debug` и лог ошибок/предупреждений в реальном времени:
+- **`pb_debug_start`** собирает проект (по умолчанию берёт главный файл, компилятор и опции из снимка IDE, `.pbp` и `; IDE Options`) и неблокирующе запускает приложение на macOS (через PTY для мгновенного вывода `Debug`) или в Windows через Parallels (`target: "windows"`).
+- **Независимое переопределение флагов:** передача, например, `"debugger": false` отключает только `--debugger`, сохраняя `--thread`, `--linenumbering`, `--optimizer`, `subsystem` и константы из IDE без изменений (аналогично работают `purifier`, `thread`, `optimizer`, `lineNumbering`, `console`, `subsystem`, `constants` и `useIdeOptions: false`).
+- **`pb_debug_read`** читает накопившийся или только новый (`sinceLastRead: true`) **Debug Output** и **Error & Warning Log** (ошибки компиляции, `[Warning]` и `[Error]` с указанием файла и строки).
+- **`pb_debug_stop`** корректно завершает запущенную программу и удаляет временную папку сборки.
+
 ---
 
 ## 5. Подключение Windows PureBasic в Parallels Desktop

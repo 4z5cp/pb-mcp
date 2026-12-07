@@ -157,6 +157,14 @@ The **`pb_check`** and **`pb_run`** tools automatically read the `; IDE Options 
   - `PBMCP_PB_COMPILER="/Applications/PureBasic 6.41 arm64.app/Contents/Resources/compilers/pbcompiler"` **or**
   - `PUREBASIC_HOME="/Applications/PureBasic 6.41 arm64.app/Contents/Resources"`.
 
+### Live GUI/Console Debug Sessions (`pb_debug_start`, `pb_debug_read`, `pb_debug_stop`)
+
+To launch a PureBasic GUI (or console) application interactively while letting the agent observe live `Debug` output and error/warning logs:
+- **`pb_debug_start`** compiles the project using IDE snapshot defaults, `.pbp`, and `; IDE Options` and launches it non-blockingly on macOS (via a PTY so `Debug` output flushes immediately) or in Windows via Parallels (`target: "windows"`).
+- **Independent per-flag overrides:** passing e.g. `"debugger": false` disables only `--debugger` while preserving `--thread`, `--linenumbering`, `--optimizer`, `subsystem`, and constants from IDE/`.pbp` untouched (same for `purifier`, `thread`, `optimizer`, `lineNumbering`, `console`, `subsystem`, `constants`, or `useIdeOptions: false`).
+- **`pb_debug_read`** returns incremental (`sinceLastRead: true`) or full **Debug Output** and **Error & Warning Log** entries (`[Warning]`, `[Error]` with file and line numbers) plus live process status.
+- **`pb_debug_stop`** terminates the running app cleanly and cleans up its staged directory.
+
 ---
 
 ## 5. Connecting Windows PureBasic in Parallels Desktop

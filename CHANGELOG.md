@@ -33,6 +33,15 @@ Notable changes to pbmcp. The server version lives in `src/jsonrpc.pb`
   Windows `pbcompiler.exe` and compiled `.exe` binaries via `prlctl`.
   `pb_version` and `pbmcp version` report VM and compiler status. Covered by
   `test/parallels.test.mjs`.
+- **Live GUI/console debugger session tools (`pb_debug_start`, `pb_debug_read`, `pb_debug_stop`)** —
+  new `src/tool_debug.pb` launches PureBasic GUI or console apps non-blockingly
+  under PureBasic's CLI debugger (using a PTY via `script -qF` on macOS for
+  immediate `Debug` flush, and PowerShell redirection on Windows/Parallels),
+  inherits active file, compiler, and flags from the IDE snapshot/`.pbp`/`; IDE Options`
+  with independent per-flag overrides (`debugger`, `purifier`, `thread`,
+  `optimizer`, `lineNumbering`, `console`, `subsystem`, `constants`,
+  `useIdeOptions`), separates **Debug Output** from **Error & Warning Log**,
+  and cleans up processes via `pb_debug_stop`. Covered by `test/tool_debug.test.mjs`.
 - **Built-in native docs index builder and auto-refresh (`pbmcp index`)** —
   new `src/index_builder.pb` (with `src/docs_index.pb` and `src/main.pb`
   integration) builds and refreshes the `schemaVersion: 1` docs index without
