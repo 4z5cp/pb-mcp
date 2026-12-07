@@ -37,6 +37,10 @@ Structure RunResultT
   List compileErrors.DiagT()
 EndStructure
 
+CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+  Declare ParallelsRunConsoleProgram(AbsFile$, ProjectRoot$, List ProgArgs$(), TimeoutMs.i, *res.RunResultT, UseIdeOptions.i = #True, ProjectFile$ = "")
+CompilerEndIf
+
 ; FormatRunResult: exit X · N s / TIMEOUT / COMPILE FAILED.
 Procedure.s FormatRunResult(*res.RunResultT, File$)
   Protected out$ = ""
@@ -178,12 +182,6 @@ EndProcedure
 ; ---------------------------------------------------------------------------
 
 Procedure ToolRun(IdValue.i, Args.i)
-  Protected compiler$ = ConfigCompiler()
-  If compiler$ = ""
-    SendTextResult(IdValue, "PureBasic compiler not found. Install PureBasic (or set PUREBASIC_HOME to its install dir) and restart the server.", #True)
-    ProcedureReturn
-  EndIf
-
   ; validate 'file' (string, min length 1, required) - shared validator
   Protected sOut.String   ; an *out.String must
   Protected issue$ = ValidateStrArg(Args, "file", 0, #True, @sOut)
@@ -192,6 +190,42 @@ Procedure ToolRun(IdValue.i, Args.i)
     ProcedureReturn
   EndIf
   Protected fileArg$ = sOut\s
+
+  Protected targetOut.String
+  issue$ = ValidateStrArg(Args, "target", 20, #False, @targetOut)
+  If issue$ <> ""
+    SendInvalidParams(IdValue, "pb_run", issue$)
+    ProcedureReturn
+  EndIf
+  Protected targetLc$ = LCase(Trim(targetOut\s))
+  If targetLc$ <> "" And targetLc$ <> "native" And targetLc$ <> "macos" And targetLc$ <> "windows"
+    SendInvalidParams(IdValue, "pb_run", "Expected 'macos', 'windows', or 'native' at target")
+    ProcedureReturn
+  EndIf
+
+  Protected useParallels.i = #False
+  If targetLc$ = "windows"
+    CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+      useParallels = #True
+    CompilerElseIf #PB_Compiler_OS <> #PB_OS_Windows
+      SendTextResult(IdValue, "target 'windows' via Parallels is only available on macOS hosts.", #True)
+      ProcedureReturn
+    CompilerEndIf
+  ElseIf targetLc$ = "macos"
+    CompilerIf #PB_Compiler_OS <> #PB_OS_MacOS
+      SendTextResult(IdValue, "target 'macos' requires a macOS host.", #True)
+      ProcedureReturn
+    CompilerEndIf
+  EndIf
+
+  Protected compiler$ = ""
+  If Not useParallels
+    compiler$ = ConfigCompiler()
+    If compiler$ = ""
+      SendTextResult(IdValue, "PureBasic compiler not found. Install PureBasic (or set PUREBASIC_HOME to its install dir) and restart the server.", #True)
+      ProcedureReturn
+    EndIf
+  EndIf
 
   ; validate 'args' (array of strings, optional)
   NewList progArgs$()
@@ -261,7 +295,13 @@ Procedure ToolRun(IdValue.i, Args.i)
   EndIf
 
   Protected res.RunResultT
-  RunConsoleProgram(compiler$, abs$, rootOut\s, progArgs$(), timeout, @res, useIdeOpts, projAbs$)
+  If useParallels
+    CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+      ParallelsRunConsoleProgram(abs$, rootOut\s, progArgs$(), timeout, @res, useIdeOpts, projAbs$)
+    CompilerEndIf
+  Else
+    RunConsoleProgram(compiler$, abs$, rootOut\s, progArgs$(), timeout, @res, useIdeOpts, projAbs$)
+  EndIf
   If res\stagingError <> ""
     SendTextResult(IdValue, res\stagingError, #True)
     ProcedureReturn

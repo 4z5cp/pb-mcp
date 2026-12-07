@@ -930,7 +930,7 @@ EndProcedure
 
 ; Resolve/validate the selected entry and stage the complete tree beneath a
 ; newly-owned pbmcp-* workspace. *t\dir is recorded immediately on creation.
-Procedure MakeTempCopy(SourceFile$, ProjectRoot$, *t.TempCopyT)
+Procedure MakeTempCopy(SourceFile$, ProjectRoot$, *t.TempCopyT, BaseTempDir$ = "")
   *t\ok = #False
   *t\dir = "" : *t\root = "" : *t\file = "" : *t\error = ""
   *t\sourceFile = ResolvePath(SourceFile$)
@@ -967,10 +967,27 @@ Procedure MakeTempCopy(SourceFile$, ProjectRoot$, *t.TempCopyT)
     ProcedureReturn
   EndIf
 
-  Protected base$ = GetTemporaryDirectory()
+  Protected base$ = BaseTempDir$
+  If base$ = ""
+    base$ = GetTemporaryDirectory()
+  Else
+    ; Ensure custom staging base directory exists before normalizing.
+    Protected skipBase.i = 1
+    CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+      skipBase = 3
+    CompilerEndIf
+    Protected bi.i, bpart$
+    For bi = skipBase + 1 To Len(base$)
+      If Mid(base$, bi, 1) = #PathSep$
+        bpart$ = Left(base$, bi - 1)
+        If FileSize(bpart$) = -1 : CreateDirectory(bpart$) : EndIf
+      EndIf
+    Next
+    If FileSize(base$) = -1 : CreateDirectory(base$) : EndIf
+  EndIf
   CompilerIf #PB_Compiler_OS = #PB_OS_Linux Or #PB_Compiler_OS = #PB_OS_MacOS
     ; Keep ProcQ arguments whitespace-free when TMPDIR contains spaces.
-    If (FindString(base$, " ", 1) Or FindString(base$, Chr(9), 1)) And FileSize("/tmp") = -2
+    If BaseTempDir$ = "" And (FindString(base$, " ", 1) Or FindString(base$, Chr(9), 1)) And FileSize("/tmp") = -2
       base$ = "/tmp"
     EndIf
   CompilerEndIf
@@ -1423,6 +1440,10 @@ Structure CheckResT
   List errors.DiagT()
 EndStructure
 
+CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+  Declare ParallelsRunCheck(AbsFile$, ProjectRoot$, *c.CheckResT, UseIdeOptions.i = #True, ProjectFile$ = "")
+CompilerEndIf
+
 ; runCheck: temp-copy + /CHECK + parse + rawTail extraction.
 Procedure RunCheck(CompilerExe$, AbsFile$, ProjectRoot$, *c.CheckResT, UseIdeOptions.i = #True, ProjectFile$ = "")
   ClearList(*c\errors())
@@ -1487,12 +1508,6 @@ Procedure RunCheck(CompilerExe$, AbsFile$, ProjectRoot$, *c.CheckResT, UseIdeOpt
 EndProcedure
 
 Procedure ToolCheck(IdValue.i, Args.i)
-  Protected compiler$ = ConfigCompiler()
-  If compiler$ = ""
-    SendTextResult(IdValue, "PureBasic compiler not found. Install PureBasic (or set PUREBASIC_HOME to its install dir) and restart the server.", #True)
-    ProcedureReturn
-  EndIf
-
   ; validate 'file' (string, min length 1, required) - shared validator
   Protected sOut.String   ; an *out.String must
   Protected issue$ = ValidateStrArg(Args, "file", 0, #True, @sOut)
@@ -1501,6 +1516,42 @@ Procedure ToolCheck(IdValue.i, Args.i)
     ProcedureReturn
   EndIf
   Protected fileArg$ = sOut\s
+
+  Protected targetOut.String
+  issue$ = ValidateStrArg(Args, "target", 20, #False, @targetOut)
+  If issue$ <> ""
+    SendInvalidParams(IdValue, "pb_check", issue$)
+    ProcedureReturn
+  EndIf
+  Protected targetLc$ = LCase(Trim(targetOut\s))
+  If targetLc$ <> "" And targetLc$ <> "native" And targetLc$ <> "macos" And targetLc$ <> "windows"
+    SendInvalidParams(IdValue, "pb_check", "Expected 'macos', 'windows', or 'native' at target")
+    ProcedureReturn
+  EndIf
+
+  Protected useParallels.i = #False
+  If targetLc$ = "windows"
+    CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+      useParallels = #True
+    CompilerElseIf #PB_Compiler_OS <> #PB_OS_Windows
+      SendTextResult(IdValue, "target 'windows' via Parallels is only available on macOS hosts.", #True)
+      ProcedureReturn
+    CompilerEndIf
+  ElseIf targetLc$ = "macos"
+    CompilerIf #PB_Compiler_OS <> #PB_OS_MacOS
+      SendTextResult(IdValue, "target 'macos' requires a macOS host.", #True)
+      ProcedureReturn
+    CompilerEndIf
+  EndIf
+
+  Protected compiler$ = ""
+  If Not useParallels
+    compiler$ = ConfigCompiler()
+    If compiler$ = ""
+      SendTextResult(IdValue, "PureBasic compiler not found. Install PureBasic (or set PUREBASIC_HOME to its install dir) and restart the server.", #True)
+      ProcedureReturn
+    EndIf
+  EndIf
 
   Protected rootOut.String
   issue$ = ValidateStrArg(Args, "projectRoot", 0, #False, @rootOut)
@@ -1539,7 +1590,13 @@ Procedure ToolCheck(IdValue.i, Args.i)
   EndIf
 
   Protected res.CheckResT
-  RunCheck(compiler$, abs$, rootOut\s, @res, useIdeOpts, projAbs$)
+  If useParallels
+    CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+      ParallelsRunCheck(abs$, rootOut\s, @res, useIdeOpts, projAbs$)
+    CompilerEndIf
+  Else
+    RunCheck(compiler$, abs$, rootOut\s, @res, useIdeOpts, projAbs$)
+  EndIf
   If res\stagingError <> ""
     SendTextResult(IdValue, res\stagingError, #True)
     ProcedureReturn

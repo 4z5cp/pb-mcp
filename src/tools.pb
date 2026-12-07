@@ -364,6 +364,10 @@ Procedure ToolVersion(IdValue.i, Args.i)
   Else
     out$ + Chr(10) + "Docs index: none — " + DocsIndexDetail()
   EndIf
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected prlLine$ = ParallelsStatusLine()
+    If prlLine$ <> "" : out$ + Chr(10) + prlLine$ : EndIf
+  CompilerEndIf
   SendTextResult(IdValue, out$, #False)
 EndProcedure
 
@@ -414,6 +418,7 @@ Procedure ToolList(IdValue.i)
   AddStrProp(GetJSONMember(schema, "properties"), "projectRoot", "Optional project directory to stage; defaults to the entry file's parent", 1, 0)
   AddStrProp(GetJSONMember(schema, "properties"), "projectFile", "Optional .pbp project file to read target compiler flags from", 1, 0)
   AddBoolProp(GetJSONMember(schema, "properties"), "useIdeOptions", "Read compiler flags from '; IDE Options' and .pbp (default true)")
+  AddStrProp(GetJSONMember(schema, "properties"), "target", ~"Optional target OS compiler: \"macos\" (default on macOS) or \"windows\" (via Parallels Desktop VM)", 1, 20)
   AddRequired(schema, "file")
   FinishSchema(schema)
 
@@ -429,6 +434,7 @@ Procedure ToolList(IdValue.i)
   AddStrProp(GetJSONMember(schema, "properties"), "projectRoot", "Optional project directory to stage; defaults to the entry file's parent", 1, 0)
   AddStrProp(GetJSONMember(schema, "properties"), "projectFile", "Optional .pbp project file to read target compiler flags from", 1, 0)
   AddBoolProp(GetJSONMember(schema, "properties"), "useIdeOptions", "Read compatible compiler flags from '; IDE Options' and .pbp (default true)")
+  AddStrProp(GetJSONMember(schema, "properties"), "target", ~"Optional target OS compiler: \"macos\" (default on macOS) or \"windows\" (via Parallels Desktop VM)", 1, 20)
   AddArrayProp(GetJSONMember(schema, "properties"), "args", "Arguments passed verbatim to the compiled program")
   AddIntProp(GetJSONMember(schema, "properties"), "timeoutMs", "Run timeout in ms (default 15000, max 60000)", 1000, 60000)
   AddRequired(schema, "file")

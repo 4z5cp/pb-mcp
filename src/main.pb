@@ -33,6 +33,7 @@ XIncludeFile "docs_index.pb"; index load + search + lookup (needs config, jsonrp
 XIncludeFile "tool_check.pb"; shared pipeline + pb_check (needs jsonrpc, config, metrics)
 XIncludeFile "tool_run.pb"  ; pb_run (needs tool_check's runner/temp-copy/parsing)
 XIncludeFile "ide_context.pb"; pbmcp sync hook + pb_ide_context tool
+XIncludeFile "parallels_bridge.pb"; macOS <-> Parallels Desktop Windows PureBasic bridge
 XIncludeFile "tools.pb"     ; registry + docs handlers (implements the hooks)
 XIncludeFile "html_scan.pb" ; HTML scanner + scan CLI mode
 XIncludeFile "http.pb"      ; optional localhost Streamable HTTP transport
@@ -183,6 +184,10 @@ Procedure RunVersionMode()
   Else
     PrintN("Docs index: none - " + DocsIndexDetail())
   EndIf
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected prlLine$ = ParallelsStatusLine()
+    If prlLine$ <> "" : PrintN(prlLine$) : EndIf
+  CompilerEndIf
 EndProcedure
 
 Define arg$ = ProgramParameter(0)
