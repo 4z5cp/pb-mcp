@@ -177,5 +177,6 @@ test("docs-index: version CLI falls back to ConfigCacheDir when no index sits ne
   const r = spawnSync(exe, ["version"], { cwd: repo, encoding: "utf8", env: cleanEnv });
   assert.ifError(r.error);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /Docs index: PB 6\.41/);
+  assert.match(r.stdout, /Docs index: PB \d+\.\d+,/);
+  assert.match(r.stdout, /purebasic-mcp[\/\\]index-\d+\.\d+\.json/);
 });

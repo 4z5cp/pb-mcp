@@ -1229,26 +1229,33 @@ Procedure IdxParseHtmlReference(RefPath$, FileName$, Map UsedRefKeys.i(), Map Cm
   Refs()\file = relFile$
   Refs()\summary = summary$
 
-  ; Harvest keywords colored #3A3966 inside Syntax blocks (DocMaker HTML pattern).
-  Protected reKw.i = CreateRegularExpression(#PB_Any, ~"color\\s*=\\s*\"?#3A3966\"?>([A-Za-z][A-Za-z0-9_]*)<", #PB_RegularExpression_NoCase)
-  If reKw
-    If ExamineRegularExpression(reKw, html$)
-      While NextRegularExpressionMatch(reKw)
-        Protected kw$ = RegularExpressionGroup(reKw, 1)
-        Protected kwLc$ = LCase(kw$)
-        If kwLc$ = LCase(title$) Or FindMapElement(UsedRefKeys(), kwLc$) Or FindMapElement(CmdNames(), kwLc$)
-          Continue
+  ; Harvest keywords inside Syntax blocks (#3A3966 online, #006666 classic CHM/local HTML).
+  Protected reSyn.i = CreateRegularExpression(#PB_Any, ~"<b(?:\\s[^>]*)?>\\s*Syntax\\s*</b>(.*?)(?:<b(?:\\s[^>]*)?>(?!<font)|$)", #PB_RegularExpression_NoCase | #PB_RegularExpression_DotAll)
+  Protected reKw.i = CreateRegularExpression(#PB_Any, ~"color\\s*=\\s*\"?#(?:3A3966|006666)\"?>([A-Za-z][A-Za-z0-9_]*)<", #PB_RegularExpression_NoCase)
+  If reSyn And reKw
+    If ExamineRegularExpression(reSyn, html$)
+      While NextRegularExpressionMatch(reSyn)
+        Protected synBlock$ = RegularExpressionGroup(reSyn, 1)
+        If ExamineRegularExpression(reKw, synBlock$)
+          While NextRegularExpressionMatch(reKw)
+            Protected kw$ = RegularExpressionGroup(reKw, 1)
+            Protected kwLc$ = LCase(kw$)
+            If kwLc$ = LCase(title$) Or FindMapElement(UsedRefKeys(), kwLc$) Or FindMapElement(CmdNames(), kwLc$)
+              Continue
+            EndIf
+            UsedRefKeys(kwLc$) = #True
+            AddElement(KwRefs())
+            KwRefs()\id = kwLc$
+            KwRefs()\title = kw$
+            KwRefs()\file = relFile$
+            KwRefs()\summary = "PureBasic keyword - see " + title$
+          Wend
         EndIf
-        UsedRefKeys(kwLc$) = #True
-        AddElement(KwRefs())
-        KwRefs()\id = kwLc$
-        KwRefs()\title = kw$
-        KwRefs()\file = relFile$
-        KwRefs()\summary = "PureBasic keyword - see " + title$
       Wend
     EndIf
-    FreeRegularExpression(reKw)
   EndIf
+  If reSyn : FreeRegularExpression(reSyn) : EndIf
+  If reKw : FreeRegularExpression(reKw) : EndIf
 EndProcedure
 
 ; Parse pbconstants.html rows into ConstRefs() matching build-online-index.mjs.
@@ -1431,21 +1438,30 @@ Procedure.i IdxBuildFromHtmlDir(DocsRoot$, PbVersion$, SourceKind$, SourcePath$,
 EndProcedure
 
 ; Decompile a Windows .chm file via hh.exe into a temp directory and parse its HTML tree.
+; Note: hh.exe -decompile silently skips extraction when paths are quoted or contain spaces,
+; so we copy the .chm into a clean temp working directory and pass relative names ("out" "help.chm").
 Procedure.i IdxBuildFromChm(ChmPath$, PbVersion$, SrcMtime.q, OutPath$, Verbose.i)
   CompilerIf #PB_Compiler_OS = #PB_OS_Windows
     If FileSize(ChmPath$) <= 0
       If Verbose : ConsoleError("pbmcp: CHM file not found: " + ChmPath$) : EndIf
       ProcedureReturn #False
     EndIf
-    Protected tmpDir$ = GetTemporaryDirectory() + "pbmcp-chm-" + Str(ElapsedMilliseconds())
-    If Not CreateDirectory(tmpDir$)
-      If Verbose : ConsoleError("pbmcp: cannot create temp CHM dir: " + tmpDir$) : EndIf
+    Protected tmpBase$ = GetTemporaryDirectory() + "pbmcp-chm-" + Str(ElapsedMilliseconds())
+    Protected outDir$ = tmpBase$ + "\out"
+    Protected tmpChm$ = tmpBase$ + "\help.chm"
+    If Not CreateDirectory(tmpBase$) Or Not CreateDirectory(outDir$)
+      DeleteDirectory(tmpBase$, "*", #PB_FileSystem_Recursive | #PB_FileSystem_Force)
+      If Verbose : ConsoleError("pbmcp: cannot create temp CHM dir: " + tmpBase$) : EndIf
       ProcedureReturn #False
     EndIf
-    Protected params$ = "-decompile " + Chr(34) + tmpDir$ + Chr(34) + " " + Chr(34) + ChmPath$ + Chr(34)
-    Protected prog.i = RunProgram("hh.exe", params$, "", #PB_Program_Open | #PB_Program_Hide)
+    If Not CopyFile(ChmPath$, tmpChm$)
+      DeleteDirectory(tmpBase$, "*", #PB_FileSystem_Recursive | #PB_FileSystem_Force)
+      If Verbose : ConsoleError("pbmcp: cannot copy CHM to temp dir: " + tmpChm$) : EndIf
+      ProcedureReturn #False
+    EndIf
+    Protected prog.i = RunProgram("hh.exe", "-decompile out help.chm", tmpBase$, #PB_Program_Open | #PB_Program_Hide)
     If prog = 0
-      DeleteDirectory(tmpDir$, "*", #PB_FileSystem_Recursive | #PB_FileSystem_Force)
+      DeleteDirectory(tmpBase$, "*", #PB_FileSystem_Recursive | #PB_FileSystem_Force)
       If Verbose : ConsoleError("pbmcp: failed to run hh.exe -decompile") : EndIf
       ProcedureReturn #False
     EndIf
@@ -1456,8 +1472,8 @@ Procedure.i IdxBuildFromChm(ChmPath$, PbVersion$, SrcMtime.q, OutPath$, Verbose.
     If ProgramRunning(prog) : KillProgram(prog) : EndIf
     CloseProgram(prog)
 
-    Protected ok.i = IdxBuildFromHtmlDir(tmpDir$, PbVersion$, "chm", ChmPath$, SrcMtime, OutPath$, Verbose)
-    DeleteDirectory(tmpDir$, "*", #PB_FileSystem_Recursive | #PB_FileSystem_Force)
+    Protected ok.i = IdxBuildFromHtmlDir(outDir$, PbVersion$, "chm", ChmPath$, SrcMtime, OutPath$, Verbose)
+    DeleteDirectory(tmpBase$, "*", #PB_FileSystem_Recursive | #PB_FileSystem_Force)
     ProcedureReturn ok
   CompilerElse
     If Verbose : ConsoleError("pbmcp: .chm extraction is only supported on Windows: " + ChmPath$) : EndIf
