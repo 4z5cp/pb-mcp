@@ -9,29 +9,79 @@ Notable changes to pbmcp. The server version lives in `src/jsonrpc.pb`
 ### Added
 
 - **macOS support and Universal Binary** — native `#PB_OS_MacOS` support in
-  `config.pb`, `console.pb`, `main.pb`, and `tool_check.pb` (`_dup`/non-buffered
-  `_write` stdout, `lstat`/`lstat$INODE64`, `/var`/`/tmp` canonicalization,
-  built-in `_pgexec` process-group isolation), plus `bash build.sh universal`
-  to combine `arm64` and `x86_64` into one ad-hoc signed Universal Binary.
+  `src/config.pb`, `src/console.pb`, `src/main.pb`, and `src/tool_check.pb`
+  (`_dup`/non-buffered `_write` stdout, `lstat`/`lstat$INODE64`, `/var`/`/tmp`
+  canonicalization, built-in `_pgexec` process-group isolation), plus
+  `bash build.sh universal` to combine `arm64` and `x86_64` into one ad-hoc
+  signed Universal Binary and `bash make-dist.sh` packaging.
 - **PureBasic IDE context hook (`pbmcp sync` + `pb_ide_context`)** — new
   `src/ide_context.pb` captures active file, main `.pb`/`.pbp` file, project
   root, open tabs, cursor, selection, and IDE options into an atomic
   `ide-context.json` snapshot; `pb_ide_context` exposes it with a numbered
-  code window around the cursor and translates Parallels `\\Mac\Home\...`
-  paths back to macOS.
+  code window around the cursor and translates both Parallels Windows share
+  prefixes (`\\Mac\Home\...` and `C:\Mac\Home\...`) back to macOS paths.
+  Covered by `test/ide_context.test.mjs`.
 - **Automatic `; IDE Options` and `.pbp` parsing** — new `src/ide_options.pb`
   parses `; IDE Options` trailers and `.pbp` target XML settings so `pb_check`
   and `pb_run` apply `--thread`/`/THREAD`, `--subsystem`, `--linenumbering`,
   `--optimizer`, `--console`, `--constant`, and Windows flags automatically
-  (controlled via `useIdeOptions` and `projectFile`).
+  (controlled via `useIdeOptions` and `projectFile`). Covered by
+  `test/ide_options.test.mjs`.
 - **Parallels Desktop bridge (macOS → Windows VM)** — new
   `src/parallels_bridge.pb` adds `target: "windows"` to `pb_check` and
   `pb_run`, staging into `~/.cache/purebasic-mcp/win-stage` and running
   Windows `pbcompiler.exe` and compiled `.exe` binaries via `prlctl`.
-  `pb_version` and `pbmcp version` report VM and compiler status.
-- **Cache-directory docs-index fallback** — when the embedded index is an
-  empty placeholder and no `index-*.json` sits next to the binary, `docs_index.pb`
-  falls back to the newest `index-*.json` in `ConfigCacheDir()`.
+  `pb_version` and `pbmcp version` report VM and compiler status. Covered by
+  `test/parallels.test.mjs`.
+- **Built-in native docs index builder and auto-refresh (`pbmcp index`)** —
+  new `src/index_builder.pb` (with `src/docs_index.pb` and `src/main.pb`
+  integration) builds and refreshes the `schemaVersion: 1` docs index without
+  requiring `tools/` or Node.js:
+  - Supports **both** the new PureBasic 6.50+ `Help/Help.zip` format
+    (DocMaker `.txt` + `OSSpecificFunctions.txt` via PureBasic's built-in
+    `UseZipPacker()`) and legacy formats (unpacked HTML help directories such
+    as `help/purebasic` on macOS/Linux < 6.50, and `PureBasic.chm` via
+    `hh.exe -decompile` on Windows < 6.50).
+  - Automatically checks on first MCP access (`pb_docs_search`, `pb_command`,
+    `pb_version`) whether the cached index is missing, invalid, older than
+    the installed help files, or built for a different PureBasic version, and
+    rebuilds it silently (`PBMCP_AUTO_INDEX=0` disables auto-build).
+  - Adds the `pbmcp index [--force] [--source <path>] [--out <file>] [--pb-version <ver>]`
+    CLI command. Covered by `test/docs_index_build.test.mjs`.
+- **macOS & Parallels setup guides** — added `how_to_use_on_MacOS_en.md` and
+  `how_to_use_on_MacOS_ru.md` covering Universal Binary builds, Antigravity MCP
+  configuration, PureBasic IDE external tools on macOS and Windows VM, the
+  Parallels bridge, and automatic docs indexing.
+
+### Changed
+
+- **Windows PureBasic discovery picks the newest installed version** — updated
+  `src/config.pb`, `src/parallels_bridge.pb`, and `build.cmd` to scan all
+  `PureBasic*` directories across `C:\Program Files`, `%LOCALAPPDATA%\Programs`,
+  `C:\`, and `C:\Program Files (x86)` instead of stopping at the first match,
+  preferring newer installs (e.g. `PureBasic 6.50` over `5.73`).
+- **Version-aware cache index selection** — `src/docs_index.pb` prefers
+  `index-<installedVersion>.json` in `ConfigCacheDir()` (and supersedes an
+  older embedded index when a newer PureBasic version is installed) before
+  falling back to newest `index-*.json` by mtime.
+- **Main-thread `ConfigInit()` before background preload** — `src/main.pb`
+  completes PureBasic path and version discovery on the main thread before
+  spawning the background docs preload worker.
+
+### Fixed
+
+- **Windows PB 5.73 build compatibility** — updated `src/http.pb` and
+  `build.cmd` with fallback declarations/flags so `pbmcp.exe` also compiles
+  cleanly under PureBasic 5.73 on Windows.
+- **DocMaker `Math.txt` and comment parsing** — `src/index_builder.pb` splits
+  `@Function` signatures on `=` before `(` so parenthesized return types such
+  as `Result.f(.d) = Abs(...)` resolve to `Abs`, and ignores commented-out
+  `; @Function` lines outside `@Code` blocks.
+- **Classic HTML/CHM keyword and extraction fixes** — `src/index_builder.pb`
+  recognizes `#006666` Syntax keywords alongside online `#3A3966` in local
+  HTML/CHM docs, and copies `.chm` files into a clean temporary working
+  directory (`hh.exe -decompile out help.chm`) so `hh.exe` does not silently
+  fail on quoted or space-containing paths on Windows 11.
 
 ## 0.4.0
 
