@@ -1,0 +1,192 @@
+# Setting Up and Using `pbmcp` on macOS (PureBasic IDE + Antigravity + Parallels)
+
+`pbmcp` is a single native binary for macOS (Universal Binary `arm64` + `x86_64`) that connects the **PureBasic IDE**, the **Antigravity CLI (`agy`)**, and (optionally) **Windows PureBasic** inside a **Parallels Desktop** VM into one development loop.
+
+---
+
+## 1. Building and Installing on macOS
+
+### Building the Universal Binary (`arm64` + `x86_64`)
+
+From the repository root:
+
+```bash
+# Check source encoding and syntax
+bash build.sh check
+
+# Build the Universal Binary ./pbmcp (requires both arm64 and x64 PureBasic bundles)
+bash build.sh universal
+
+# Or build only for the current CPU architecture
+bash build.sh
+
+# Assemble the self-contained bundle under ./dist/
+bash make-dist.sh
+```
+
+The `build.sh` script automatically finds PureBasic bundles in `/Applications/PureBasic*.app` (and `~/Applications/PureBasic*.app`), preferring your native CPU architecture and the newest version (for example, `PureBasic 6.50 arm64.app`).
+
+### Installing to `/usr/local/bin` (Optional)
+
+To avoid hardcoding the repository path, copy the binary or create a symlink:
+
+```bash
+sudo cp dist/pbmcp /usr/local/bin/pbmcp
+```
+
+Verify the binary:
+
+```bash
+pbmcp version
+lipo -info /usr/local/bin/pbmcp
+```
+
+### Building the Official Docs Index (`pb_docs_search`, `pb_command`)
+
+If `~/.cache/purebasic-mcp/` does not have an `index-*.json` file yet, build one from the local HTML documentation inside a PureBasic bundle (for example `6.41`, which ships rendered HTML pages) and save it in the cache directory:
+
+```bash
+mkdir -p ~/.cache/purebasic-mcp
+node tools/build-online-index.mjs "/Applications/PureBasic 6.41 arm64.app/Contents/Resources/help/purebasic" --out ~/.cache/purebasic-mcp/index-6.41.json --pb-version 6.41
+```
+
+`pbmcp` automatically loads the newest `index-*.json` from `~/.cache/purebasic-mcp/`.
+
+---
+
+## 2. Connecting to Antigravity CLI (`agy`)
+
+Add the MCP server to your global `~/.gemini/config/mcp_config.json` file (set `command` to `/usr/local/bin/pbmcp` or `/path/to/pb-mcp/pbmcp`):
+
+```json
+{
+  "mcpServers": {
+    "purebasic": {
+      "command": "/usr/local/bin/pbmcp",
+      "args": ["serve"],
+      "env": {
+        "PBMCP_PARALLELS_VM": "Windows 11"
+      }
+    }
+  }
+}
+```
+
+> **Tip:** To give `agy` built-in PureBasic coding rules, copy `skills/purebasic` (or `dist/skills/purebasic`) into your user skills folder (`~/.gemini/config/skills/purebasic`).
+
+---
+
+## 3. Setting Up the IDE Context Hooks (`pbmcp sync`)
+
+Open **Tools → Configure Tools** in the PureBasic IDE and add the following external tools.
+
+### Tool 1 (Required): Sync on Save (`Cmd+S`)
+
+- **Name:** `pbmcp sync (Save)`
+- **Commandline:** `/usr/local/bin/pbmcp` *(or `/path/to/pb-mcp/pbmcp`)*
+- **Arguments:**
+  ```text
+  sync --event save --file "%FILE" --cursor %CURSOR --selection %SELECTION --word "%WORD" --project "%PROJECT"
+  ```
+- **Event to trigger the tool:** `Source code saved`
+- **Options on the right:**
+  - `[x] Run hidden`
+  - `[x] Hide Tool from the Main menu`
+  - `[ ] Wait until tool quits` *(leave unchecked so saving stays instant)*
+
+### Tool 2 (Required): Sync Before Compile/Run (`F5`)
+
+- **Name:** `pbmcp sync (Compile)`
+- **Commandline:** `/usr/local/bin/pbmcp`
+- **Arguments:**
+  ```text
+  sync --event compile --file "%FILE" --compilefile "%COMPILEFILE" --cursor %CURSOR --selection %SELECTION --word "%WORD" --project "%PROJECT"
+  ```
+- **Event to trigger the tool:** `Before Compile/Run`
+- **Options on the right:** `[x] Run hidden`, `[x] Hide Tool from the Main menu`
+
+### Tool 3 (Optional): Manual Sync for Unsaved Selections
+
+Lets you send your current cursor position and unsaved code selection to `agy` without saving the file to disk:
+
+- **Name:** `pbmcp sync (Manual)`
+- **Commandline:** `/usr/local/bin/pbmcp`
+- **Arguments:**
+  ```text
+  sync --event manual --file "%FILE" --tempfile "%TEMPFILE" --cursor %CURSOR --selection %SELECTION --word "%WORD" --project "%PROJECT"
+  ```
+- **Event to trigger the tool:** `Menu or Shortcut` (assign a shortcut such as `Cmd+Option+S`)
+- **Options on the right:** `[x] Run hidden`
+
+### How It Works
+
+Each trigger runs `pbmcp sync` silently and writes an atomic snapshot to:
+
+```text
+~/.cache/purebasic-mcp/ide-context.json
+```
+
+When you ask `agy` in the terminal to inspect, update, or check your code, the agent calls **`pb_ide_context`** and immediately sees:
+- the active file (`activeFile`), main project file (`mainFile`, auto-detected from `.pbp` or `; MainFile =`), and `projectRoot`;
+- the cursor position and word under the cursor;
+- the selected code snippet;
+- a line-numbered code window around the cursor (`>>>`);
+- open IDE tabs and active IDE compiler settings.
+
+---
+
+## 4. Automatic `; IDE Options`, `.pbp` Projects, and Compiler Selection
+
+The **`pb_check`** and **`pb_run`** tools automatically read the `; IDE Options = ...` block at the bottom of your file and the active target settings from a `.pbp` project file (via `projectFile`):
+
+- Supported options: `; EnableThread` (`--thread`), `; SubSystem = ...` (`--subsystem`), `; ExecutableFormat = Console` (`--console`), `; EnableOnError` (`--linenumbering`), `; Optimizer` (`--optimizer`), `; Constant = NAME=VALUE` (`--constant`), plus Windows-only flags (`; EnableXP`, `; EnableAdmin`, `; EnableUser`, `; DPIAware`, and `; ExecutableFormat = Shared .dll`).
+- Pass `useIdeOptions: false` to disable automatic flag reading for a single call.
+- To pin a specific macOS PureBasic version instead of auto-discovery, set either:
+  - `PBMCP_PB_COMPILER="/Applications/PureBasic 6.41 arm64.app/Contents/Resources/compilers/pbcompiler"` **or**
+  - `PUREBASIC_HOME="/Applications/PureBasic 6.41 arm64.app/Contents/Resources"`.
+
+---
+
+## 5. Connecting Windows PureBasic in Parallels Desktop
+
+When your Windows VM is running with PureBasic installed (default VM name `"Windows 11"`), `agy` on macOS can check and run Windows-specific code directly:
+
+- Calling `pb_check` with `"target": "windows"` stages the project into `~/.cache/purebasic-mcp/win-stage` (visible from Windows as `C:\Mac\Home\...` or `\\Mac\Home\...`) and runs `pbcompiler.exe /CHECK` inside the VM using `prlctl exec`.
+- Calling `pb_run` with `"target": "windows"` compiles a Windows console `.exe` inside the VM, runs it, captures `stdout`/`stderr`, and cleans up all temporary files.
+
+### Environment Variables for the Parallels Bridge
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `PBMCP_PARALLELS_VM` | `Windows 11` | Parallels VM name or UUID |
+| `PBMCP_PARALLELS_WIN_PB` | *(auto-probed)* | Explicit path to `pbcompiler.exe` inside the Windows VM |
+| `PBMCP_PARALLELS_WIN_SHARE` | *(auto `C:\Mac\Home` / `\\Mac\Home`)* | Windows path mapped to your macOS home folder |
+| `PBMCP_PARALLELS_MAC_SHARE` | `$HOME` | macOS directory shared with Windows |
+| `PBMCP_PARALLELS_STAGE_DIR` | `~/.cache/purebasic-mcp/win-stage` | Shared staging folder for `target: "windows"` |
+| `PBMCP_PARALLELS_DISABLE` | `0` | Set to `1` to skip VM probing in `pb_version` |
+
+### Syncing Context from Windows PureBasic IDE (Optional)
+
+If you also edit code in the Windows PureBasic IDE inside Parallels (with your Mac home folder shared), build `pbmcp.exe` on Windows (`build.cmd`) and configure the `pbmcp.exe sync` hook in the Windows IDE with:
+
+```text
+PUREBASIC_MCP_IDE_CONTEXT=\\Mac\Home\.cache\purebasic-mcp\ide-context.json
+```
+
+`pb_ide_context` on macOS automatically translates `\\Mac\Home\...` paths back to local macOS paths.
+
+---
+
+## 6. Quick Verification and Tests
+
+```bash
+# Check detected compilers, docs index, and Parallels VM status
+pbmcp version
+
+# Run the acceptance and unit test suites
+node test/run_tests.mjs
+node --test test/project.test.mjs test/ide_options.test.mjs test/ide_context.test.mjs test/parallels.test.mjs test/http.test.mjs
+
+# Run the live Parallels VM test against a running "Windows 11" VM
+PBMCP_TEST_PARALLELS=1 node --test --test-name-pattern "live VM" test/parallels.test.mjs
+```
