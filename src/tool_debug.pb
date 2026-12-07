@@ -12,7 +12,7 @@
 ; ---------------------------------------------------------------------------
 EnableExplicit
 
-#DBG_DEFAULT_WAIT_MS  = 500
+#DBG_DEFAULT_WAIT_MS  = 1000
 #DBG_MAX_WAIT_MS      = 10000
 #DBG_LOG_CAP          = 16000
 #DBG_ERR_CAP          = 8000
@@ -34,6 +34,7 @@ Structure DebugSessionT
   winOrigEntryDir.s
   exePath.s
   logPath.s
+  childPidFile.s
   winPidFile.s
   winExitFile.s
   readOffset.q
@@ -215,6 +216,12 @@ Procedure DbgSplitLogText(RawChunk$, *outDebug.String, *outErrors.String, *hitEr
   For i = 1 To nLines
     line$ = StringField(RawChunk$, i, Chr(10))
     If i = nLines And line$ = "" : Continue : EndIf
+    ; Strip BSD script(1) EOF marker (^D + backspaces) and control characters.
+    line$ = ReplaceString(line$, Chr(8), "")
+    line$ = ReplaceString(line$, Chr(4), "")
+    If Left(line$, 2) = "^D"
+      line$ = LTrim(Mid(line$, 3))
+    EndIf
     trimmed$ = Trim(line$)
     If DbgIsMacNoiseLine(line$) : Continue : EndIf
 
@@ -338,6 +345,17 @@ Procedure DbgStopAndCleanup(*finalDebug.String, *finalErrors.String, *finalStatu
       CompilerEndIf
     Else
       If gDbg\prog
+        CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+          If gDbg\childPidFile <> "" And FileSize(gDbg\childPidFile) > 0
+            Protected childPid.i = Val(TrimAll(ReadSourceWhole(gDbg\childPidFile)))
+            If childPid > 0
+              If RunProgram("kill", "-TERM " + Str(childPid), "", #PB_Program_Wait | #PB_Program_Hide)
+                Delay(200)
+              EndIf
+              RunProgram("kill", "-KILL " + Str(childPid), "", #PB_Program_Wait | #PB_Program_Hide)
+            EndIf
+          EndIf
+        CompilerEndIf
         If gDbg\pid > 0
           KillTree(gDbg\pid)
         EndIf
@@ -858,6 +876,7 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
   gDbg\winStageEntryDir = ""
   gDbg\winOrigEntryDir = ""
   gDbg\logPath = PathJoin(copy\dir, "pbmcp-debug.log")
+  gDbg\childPidFile = ""
   gDbg\winPidFile = ""
   gDbg\winExitFile = ""
   gDbg\readOffset = 0
@@ -1032,23 +1051,44 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
       gDbg\prog = RunProgram("cmd.exe", wLaunch$, runCwd$, #PB_Program_Open | #PB_Program_Hide)
     CompilerElse
       Protected shPath$ = PathJoin(copy\dir, "pbmcp-launch.sh")
-      Protected shBody$ = "exec " + DbgShQuote(launchBin$)
-      ForEach progArgs$()
-        shBody$ + " " + DbgShQuote(progArgs$())
-      Next
-      shBody$ + " </dev/null >>" + DbgShQuote(gDbg\logPath) + " 2>&1" + Chr(10)
-      Protected fSh.i = CreateFile(#PB_Any, shPath$)
-      If fSh
-        WriteString(fSh, shBody$, #PB_UTF8)
-        CloseFile(fSh)
-      EndIf
       CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-        Protected pgParams$ = "_pgexec " + ProcQ(runCwd$) + " /bin/sh " + ProcQ(shPath$)
+        ; Launch via /usr/bin/script -qF so macOS libc line-buffers debugger stdout immediately,
+        ; while silencing script's own stdio to /dev/null so nothing leaks into MCP JSON-RPC stdout.
+        gDbg\childPidFile = PathJoin(copy\dir, "pbmcp-child.pid")
+        Protected shBody$ = "echo $$ > " + DbgShQuote(gDbg\childPidFile) + Chr(10)
+        shBody$ + "exec " + DbgShQuote(launchBin$)
+        ForEach progArgs$()
+          shBody$ + " " + DbgShQuote(progArgs$())
+        Next
+        shBody$ + " </dev/null" + Chr(10)
+        Protected fSh.i = CreateFile(#PB_Any, shPath$)
+        If fSh
+          WriteString(fSh, shBody$, #PB_UTF8)
+          CloseFile(fSh)
+        EndIf
+        Protected outerShPath$ = PathJoin(copy\dir, "pbmcp-outer.sh")
+        Protected outerBody$ = "exec /usr/bin/script -qF " + DbgShQuote(gDbg\logPath) + " /bin/sh " + DbgShQuote(shPath$) + " </dev/null >/dev/null 2>&1" + Chr(10)
+        Protected fOuter.i = CreateFile(#PB_Any, outerShPath$)
+        If fOuter
+          WriteString(fOuter, outerBody$, #PB_UTF8)
+          CloseFile(fOuter)
+        EndIf
+        Protected pgParams$ = "_pgexec " + ProcQ(runCwd$) + " /bin/sh " + ProcQ(outerShPath$)
         gDbg\prog = RunProgram(ProgramFilename(), pgParams$, runCwd$, #PB_Program_Open)
         If gDbg\prog = 0
-          gDbg\prog = RunProgram("/bin/sh", ProcQ(shPath$), runCwd$, #PB_Program_Open)
+          gDbg\prog = RunProgram("/bin/sh", ProcQ(outerShPath$), runCwd$, #PB_Program_Open)
         EndIf
       CompilerElse
+        Protected shBody$ = "exec " + DbgShQuote(launchBin$)
+        ForEach progArgs$()
+          shBody$ + " " + DbgShQuote(progArgs$())
+        Next
+        shBody$ + " </dev/null >>" + DbgShQuote(gDbg\logPath) + " 2>&1" + Chr(10)
+        Protected fSh.i = CreateFile(#PB_Any, shPath$)
+        If fSh
+          WriteString(fSh, shBody$, #PB_UTF8)
+          CloseFile(fSh)
+        EndIf
         gDbg\prog = RunProgram("/bin/sh", ProcQ(shPath$), runCwd$, #PB_Program_Open)
       CompilerEndIf
     CompilerEndIf
@@ -1078,9 +1118,6 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
   If hitErrExit\i : gDbg\terminatedOnError = #True : EndIf
 
   Protected startReport$ = DbgFormatReadOutput("DEBUG STARTED (compiled in " + Str(gDbg\compileDurationMs) + " ms)", dbgTxt\s, errTxt\s, #True)
-  If gDbg\exited And (gDbg\terminatedOnError Or gDbg\exitCode <> 0)
-    DebugSessionShutdown()
-  EndIf
   SendTextResult(IdValue, startReport$, #False)
 EndProcedure
 
@@ -1104,13 +1141,13 @@ Procedure ToolDebugRead(IdValue.i, Args.i)
     ProcedureReturn
   EndIf
 
-  If waitMs > 0 And Not gDbg\exited
-    Protected prevSz.q = FileSize(gDbg\logPath)
+  If waitMs > 0 And Not gDbg\exited And FileSize(gDbg\logPath) <= gDbg\readOffset
+    Protected prevSz.q = gDbg\readOffset
     Protected w0.i = ElapsedMilliseconds()
     While ElapsedMilliseconds() - w0 < waitMs
       DbgPollState()
       If gDbg\exited : Break : EndIf
-      If FileSize(gDbg\logPath) > prevSz : Delay(25) : Break : EndIf
+      If FileSize(gDbg\logPath) > prevSz : Delay(50) : Break : EndIf
       Delay(25)
     Wend
   EndIf
@@ -1126,9 +1163,6 @@ Procedure ToolDebugRead(IdValue.i, Args.i)
   If hitErrExit\i : gDbg\terminatedOnError = #True : EndIf
 
   Protected msg$ = DbgFormatReadOutput("DEBUG LOG SNAPSHOT", dbgTxt\s, errTxt\s, Bool(Not sinceLast))
-  If gDbg\exited
-    DebugSessionShutdown()
-  EndIf
   SendTextResult(IdValue, msg$, #False)
 EndProcedure
 
