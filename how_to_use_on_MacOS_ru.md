@@ -41,16 +41,28 @@ pbmcp version
 lipo -info /usr/local/bin/pbmcp
 ```
 
-### Сборка индекса официальной справки (`pb_docs_search`, `pb_command`)
+### Автоматический индекс официальной справки (`pb_docs_search`, `pb_command`)
 
-Если в `~/.cache/purebasic-mcp/` ещё нет файла `index-*.json`, соберите индекс из локальной HTML-справки PureBasic (например, из `6.41`, где хранятся готовые HTML-страницы) и скопируйте его в каталог кэша:
+При первом запуске или обращении к MCP-инструментам (`pb_docs_search`, `pb_command`, `pb_version`) `pbmcp` сам проверяет кэш (`~/.cache/purebasic-mcp/` на macOS/Linux или `%LOCALAPPDATA%\purebasic-mcp\` на Windows):
+- если индекс отсутствует, устарел относительно файлов справки или собран для другой версии PureBasic — он **автоматически собирается** из установленного PureBasic без `tools/` и Node.js;
+- поддерживаются **оба формата**:
+  - **Новый (PureBasic 6.50+):** `Help/Help.zip` (исходники DocMaker внутри архива);
+  - **Старый (PureBasic < 6.50):** HTML-папка справки (`help/purebasic` на macOS/Linux) и `PureBasic.chm` (на Windows).
+
+При необходимости индекс можно собрать или обновить вручную из командной строки:
 
 ```bash
-mkdir -p ~/.cache/purebasic-mcp
-node tools/build-online-index.mjs "/Applications/PureBasic 6.41 arm64.app/Contents/Resources/help/purebasic" --out ~/.cache/purebasic-mcp/index-6.41.json --pb-version 6.41
+# Автоматически из активной установленной версии PureBasic
+pbmcp index
+
+# Принудительная пересборка
+pbmcp index --force
+
+# Сборка из конкретного источника (Help.zip, папка HTML или PureBasic.chm на Windows)
+pbmcp index --source "/Applications/PureBasic 6.41 arm64.app/Contents/Resources/help/purebasic" --pb-version 6.41
 ```
 
-Сервер `pbmcp` автоматически подхватит самый свежий `index-*.json` из `~/.cache/purebasic-mcp/`.
+Чтобы отключить автосборку и использовать только готовый индекс (или переменную `PUREBASIC_MCP_INDEX`), задайте `PBMCP_AUTO_INDEX=0`.
 
 ---
 

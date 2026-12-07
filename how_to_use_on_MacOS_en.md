@@ -41,16 +41,28 @@ pbmcp version
 lipo -info /usr/local/bin/pbmcp
 ```
 
-### Building the Official Docs Index (`pb_docs_search`, `pb_command`)
+### Automatic Official Docs Index (`pb_docs_search`, `pb_command`)
 
-If `~/.cache/purebasic-mcp/` does not have an `index-*.json` file yet, build one from the local HTML documentation inside a PureBasic bundle (for example `6.41`, which ships rendered HTML pages) and save it in the cache directory:
+On the first MCP call (`pb_docs_search`, `pb_command`, `pb_version`), `pbmcp` automatically checks its cache (`~/.cache/purebasic-mcp/` on macOS/Linux or `%LOCALAPPDATA%\purebasic-mcp\` on Windows):
+- If the index is missing, older than the installed help files, or built for a different PureBasic version, `pbmcp` **automatically builds** it directly from the installed PureBasic help files with no `tools/` scripts or Node.js required.
+- **Both help formats** are supported:
+  - **New format (PureBasic 6.50+):** `Help/Help.zip` (DocMaker sources inside the archive);
+  - **Legacy formats (PureBasic < 6.50):** unpacked HTML help directories (`help/purebasic` on macOS/Linux) and `PureBasic.chm` (on Windows).
+
+You can also build or refresh the index manually from the CLI:
 
 ```bash
-mkdir -p ~/.cache/purebasic-mcp
-node tools/build-online-index.mjs "/Applications/PureBasic 6.41 arm64.app/Contents/Resources/help/purebasic" --out ~/.cache/purebasic-mcp/index-6.41.json --pb-version 6.41
+# Auto-detect from the active PureBasic installation
+pbmcp index
+
+# Force a rebuild
+pbmcp index --force
+
+# Build from a specific source (Help.zip, HTML directory, or PureBasic.chm on Windows)
+pbmcp index --source "/Applications/PureBasic 6.41 arm64.app/Contents/Resources/help/purebasic" --pb-version 6.41
 ```
 
-`pbmcp` automatically loads the newest `index-*.json` from `~/.cache/purebasic-mcp/`.
+To disable automatic index building and use only an existing cache file or `PUREBASIC_MCP_INDEX`, set `PBMCP_AUTO_INDEX=0`.
 
 ---
 
