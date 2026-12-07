@@ -30,6 +30,8 @@ Structure DebugSessionT
   stageDir.s
   stageEntryDir.s
   origEntryDir.s
+  launchCwd.s
+  launchCwdTag.s      ; "staged", "project", or "custom"
   winStageEntryDir.s
   winOrigEntryDir.s
   exePath.s
@@ -438,6 +440,10 @@ Procedure.s DbgFormatReadOutput(Title$, DebugDelta$, ErrorsDelta$, IncludeCompil
   Protected out$ = Title$
   out$ + Chr(10) + "Session:  " + gDbg\sessionId + " [" + gDbg\target + "]"
   out$ + Chr(10) + "Source:   " + gDbg\sourceFile
+  If gDbg\launchCwd <> ""
+    out$ + Chr(10) + "WorkDir:  " + gDbg\launchCwd
+    If gDbg\launchCwdTag <> "" : out$ + " (" + gDbg\launchCwdTag + ")" : EndIf
+  EndIf
   If gDbg\flagsSummary <> ""
     out$ + Chr(10) + "Flags:    " + gDbg\flagsSummary
   EndIf
@@ -501,7 +507,7 @@ EndProcedure
 Procedure ToolDebugStart(IdValue.i, Args.i)
   ; Validate optional arguments first.
   Protected fileOut.String, projRootOut.String, projFileOut.String
-  Protected targetOut.String, compilerOut.String, subOut.String
+  Protected targetOut.String, compilerOut.String, subOut.String, workDirOut.String
   Protected issue$ = "", issues$ = ""
 
   issue$ = ValidateStrArg(Args, "file", 0, #False, @fileOut)
@@ -519,8 +525,15 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
   issue$ = ValidateStrArg(Args, "compiler", 0, #False, @compilerOut)
   If issue$ <> "" : If issues$ <> "" : issues$ + "; " : EndIf : issues$ + issue$ : EndIf
 
+  issue$ = ValidateStrArg(Args, "workingDir", 0, #False, @workDirOut)
+  If issue$ <> "" : If issues$ <> "" : issues$ + "; " : EndIf : issues$ + issue$ : EndIf
+
   Protected useIde.i = #True
   issue$ = ValidateBoolArg(Args, "useIdeOptions", @useIde)
+  If issue$ <> "" : If issues$ <> "" : issues$ + "; " : EndIf : issues$ + issue$ : EndIf
+
+  Protected useProjectDir.i = #False
+  issue$ = ValidateBoolArg(Args, "useProjectDir", @useProjectDir)
   If issue$ <> "" : If issues$ <> "" : issues$ + "; " : EndIf : issues$ + issue$ : EndIf
 
   Protected argDebugger.i = #False, hasArgDebugger.i = #False
@@ -763,6 +776,21 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
     EndIf
   EndIf
 
+  Protected isWinNativeWorkDir.i = #False
+  Protected customCwd$ = ""
+  If workDirOut\s <> ""
+    If viaParallels And ((Len(workDirOut\s) >= 2 And Mid(workDirOut\s, 2, 1) = ":") Or Left(workDirOut\s, 2) = "\\")
+      isWinNativeWorkDir = #True
+      customCwd$ = workDirOut\s
+    Else
+      customCwd$ = ResolvePath(workDirOut\s)
+      If FileSize(customCwd$) <> -2
+        SendTextResult(IdValue, "Working directory not found or is not a directory: " + customCwd$, #True)
+        ProcedureReturn
+      EndIf
+    EndIf
+  EndIf
+
   ; Build effective compiler options: IDE/.pbp defaults + independent argument overrides.
   Protected opts.IdeOptionsT
   IdeOptionsReset(@opts)
@@ -908,19 +936,38 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
   Protected dot.i = Len(base$)
   If dot > 3 And LCase(Right(base$, 3)) = ".pb" : dot - 3 : EndIf
   Protected stem$ = Left(base$, dot)
-  Protected runCwd$ = gDbg\stageEntryDir
+  Protected compileCwd$ = gDbg\stageEntryDir
+  Protected launchCwd$ = gDbg\stageEntryDir
+  Protected launchCwdTag$ = "staged"
+  If isWinNativeWorkDir
+    launchCwd$ = customCwd$
+    launchCwdTag$ = "custom"
+  ElseIf customCwd$ <> ""
+    launchCwd$ = customCwd$
+    launchCwdTag$ = "custom"
+  ElseIf useProjectDir
+    launchCwd$ = gDbg\origEntryDir
+    launchCwdTag$ = "project"
+  EndIf
+  gDbg\launchCwd = launchCwd$
+  gDbg\launchCwdTag = launchCwdTag$
   Protected compileFlags$ = IdeOptionsBuildDebugFlags(@opts, targetOsConst, opts\debugger, opts\purifier)
   Protected compileRes.RunResT
 
   If viaParallels
     CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-      Protected exeWinHost$ = PathJoin(runCwd$, stem$ + ".exe")
+      Protected exeWinHost$ = PathJoin(compileCwd$, stem$ + ".exe")
       gDbg\exePath = exeWinHost$
-      gDbg\winStageEntryDir = ParallelsMacToWinPath(runCwd$, winShare$)
+      gDbg\winStageEntryDir = ParallelsMacToWinPath(compileCwd$, winShare$)
       gDbg\winOrigEntryDir = ParallelsMacToWinPath(gDbg\origEntryDir, winShare$)
       Protected winSrc$ = ParallelsMacToWinPath(copy\file, winShare$)
       Protected winExe$ = ParallelsMacToWinPath(exeWinHost$, winShare$)
-      Protected winCwd$ = ParallelsMacToWinPath(runCwd$, winShare$)
+      Protected winCwd$ = ""
+      If isWinNativeWorkDir
+        winCwd$ = launchCwd$
+      Else
+        winCwd$ = ParallelsMacToWinPath(launchCwd$, winShare$)
+      EndIf
       Protected winLog$ = ParallelsMacToWinPath(gDbg\logPath, winShare$)
       Protected errLogHost$ = PathJoin(copy\dir, "pbmcp-debug-err.log")
       Protected winErrLog$ = ParallelsMacToWinPath(errLogHost$, winShare$)
@@ -934,6 +981,13 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
       Protected winExitP$ = ParallelsMacToWinPath(exitHost$, winShare$)
       Protected ps1Host$ = PathJoin(copy\dir, "pbmcp-launch.ps1")
       Protected winPs1$ = ParallelsMacToWinPath(ps1Host$, winShare$)
+
+      If winCwd$ = ""
+        Protected dummyCwdD.String, dummyCwdE.String, dummyCwdS.String
+        DbgStopAndCleanup(@dummyCwdD, @dummyCwdE, @dummyCwdS)
+        SendTextResult(IdValue, "Working directory is outside Parallels shared folder (" + ParallelsMacShareRoot() + "): " + launchCwd$, #True)
+        ProcedureReturn
+      EndIf
 
       If winSrc$ = "" Or winExe$ = "" Or winLog$ = ""
         Protected dummyD.String, dummyE.String, dummyS.String
@@ -1009,14 +1063,14 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
     Protected outTarget$ = "", launchBin$ = ""
     CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
       If opts\console
-        outTarget$ = PathJoin(runCwd$, stem$)
+        outTarget$ = PathJoin(compileCwd$, stem$)
         launchBin$ = outTarget$
       Else
-        outTarget$ = PathJoin(runCwd$, stem$ + ".app")
+        outTarget$ = PathJoin(compileCwd$, stem$ + ".app")
         launchBin$ = PathJoin(outTarget$, "Contents/MacOS/" + stem$)
       EndIf
     CompilerElse
-      outTarget$ = PathJoin(runCwd$, stem$ + #ExeSuffix$)
+      outTarget$ = PathJoin(compileCwd$, stem$ + #ExeSuffix$)
       launchBin$ = outTarget$
     CompilerEndIf
     gDbg\exePath = outTarget$
@@ -1038,7 +1092,7 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
     CompilerEndIf
     If cParams$ <> "" : cParams$ + " " : EndIf
     cParams$ + #SW_EXE$ + " " + ProcQ(outTarget$) + " " + ProcQ(copy\file)
-    RunProcessCapture(compiler$, cParams$, runCwd$, #COMPILE_TIMEOUT_MS, @compileRes)
+    RunProcessCapture(compiler$, cParams$, compileCwd$, #COMPILE_TIMEOUT_MS, @compileRes)
 
     CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
       If customHome$ <> ""
@@ -1069,7 +1123,7 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
       Protected joinedW$ = JoinArgs(progArgs$())
       If joinedW$ <> "" : wLaunch$ + " " + joinedW$ : EndIf
       wLaunch$ + " <nul >>" + ProcQ(gDbg\logPath) + " 2>&1" + Chr(34)
-      gDbg\prog = RunProgram("cmd.exe", wLaunch$, runCwd$, #PB_Program_Open | #PB_Program_Hide)
+      gDbg\prog = RunProgram("cmd.exe", wLaunch$, launchCwd$, #PB_Program_Open | #PB_Program_Hide)
     CompilerElse
       Protected shPath$ = PathJoin(copy\dir, "pbmcp-launch.sh")
       CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
@@ -1077,6 +1131,7 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
         ; while silencing script's own stdio to /dev/null so nothing leaks into MCP JSON-RPC stdout.
         gDbg\childPidFile = PathJoin(copy\dir, "pbmcp-child.pid")
         Protected shBody$ = "echo $$ > " + DbgShQuote(gDbg\childPidFile) + Chr(10)
+        shBody$ + "cd " + DbgShQuote(launchCwd$) + " || exit 127" + Chr(10)
         shBody$ + "exec " + DbgShQuote(launchBin$)
         ForEach progArgs$()
           shBody$ + " " + DbgShQuote(progArgs$())
@@ -1094,13 +1149,14 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
           WriteString(fOuter, outerBody$, #PB_UTF8)
           CloseFile(fOuter)
         EndIf
-        Protected pgParams$ = "_pgexec " + ProcQ(runCwd$) + " /bin/sh " + ProcQ(outerShPath$)
-        gDbg\prog = RunProgram(ProgramFilename(), pgParams$, runCwd$, #PB_Program_Open)
+        Protected pgParams$ = "_pgexec " + ProcQ(launchCwd$) + " /bin/sh " + ProcQ(outerShPath$)
+        gDbg\prog = RunProgram(ProgramFilename(), pgParams$, launchCwd$, #PB_Program_Open)
         If gDbg\prog = 0
-          gDbg\prog = RunProgram("/bin/sh", ProcQ(outerShPath$), runCwd$, #PB_Program_Open)
+          gDbg\prog = RunProgram("/bin/sh", ProcQ(outerShPath$), launchCwd$, #PB_Program_Open)
         EndIf
       CompilerElse
-        Protected shBody$ = "exec " + DbgShQuote(launchBin$)
+        Protected shBody$ = "cd " + DbgShQuote(launchCwd$) + " || exit 127" + Chr(10)
+        shBody$ + "exec " + DbgShQuote(launchBin$)
         ForEach progArgs$()
           shBody$ + " " + DbgShQuote(progArgs$())
         Next
@@ -1110,7 +1166,7 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
           WriteString(fSh, shBody$, #PB_UTF8)
           CloseFile(fSh)
         EndIf
-        gDbg\prog = RunProgram("/bin/sh", ProcQ(shPath$), runCwd$, #PB_Program_Open)
+        gDbg\prog = RunProgram("/bin/sh", ProcQ(shPath$), launchCwd$, #PB_Program_Open)
       CompilerEndIf
     CompilerEndIf
   EndIf

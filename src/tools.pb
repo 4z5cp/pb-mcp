@@ -478,6 +478,8 @@ Procedure ToolList(IdValue.i)
   AddStrProp(GetJSONMember(schema, "properties"), "subsystem", "Optional subsystem name, or empty string to clear IDE subsystem", 0, 64)
   AddArrayProp(GetJSONMember(schema, "properties"), "constants", "Optional compiler constants (NAME=VALUE) to add or override")
   AddArrayProp(GetJSONMember(schema, "properties"), "args", "Optional command-line arguments passed to the launched program")
+  AddBoolProp(GetJSONMember(schema, "properties"), "useProjectDir", "Run the launched program with the real source directory as its working directory instead of the temporary staged copy (default false)")
+  AddStrProp(GetJSONMember(schema, "properties"), "workingDir", "Optional explicit working directory for the launched program (overrides useProjectDir)", 1, 0)
   AddIntProp(GetJSONMember(schema, "properties"), "startupWaitMs", "Initial wait after launch to collect startup Debug output (default 500, max 10000)", 0, 10000)
   FinishSchema(schema)
 

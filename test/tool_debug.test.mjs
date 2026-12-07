@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -360,6 +360,77 @@ test("debug: GUI .app keeps project working directory and reads relative setting
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("debug: useProjectDir and workingDir run in real directory and persist writes", { concurrency: false }, async () => {
+  const dir = scratch("pb-dbg-projdir-");
+  const customDir = scratch("pb-dbg-customdir-");
+  try {
+    writeFileSync(join(dir, "settings.ini"), "[App]\nVal = initial\n");
+    writeFileSync(join(customDir, "settings.ini"), "[App]\nVal = from_custom\n");
+    const src = join(dir, "workdir_app.pb");
+    writeFileSync(src, [
+      "EnableExplicit",
+      'If OpenWindow(0, 100, 100, 220, 80, "WorkDir Test", #PB_Window_Invisible)',
+      '  If OpenPreferences("settings.ini", #PB_Preference_GroupSeparator)',
+      '    PreferenceGroup("App")',
+      '    Define before$ = ReadPreferenceString("Val", "MISSING")',
+      '    Debug "BEFORE=" + before$',
+      '    WritePreferenceString("Val", "updated_by_debug")',
+      "    ClosePreferences()",
+      "  EndIf",
+      "  CloseWindow(0)",
+      "EndIf",
+      "",
+    ].join("\n"));
+
+    await withMcpSession({}, async ({ callTool }) => {
+      // Case A: default staged copy isolates writes from the real directory.
+      const resStaged = await callTool("pb_debug_start", {
+        file: src,
+        startupWaitMs: 3000,
+      });
+      assert.equal(resStaged.isError, false, resStaged.text);
+      assert.match(resStaged.text, /WorkDir:.*\(staged\)/);
+      assert.match(resStaged.text, /BEFORE=initial/);
+      assert.match(readFileSync(join(dir, "settings.ini"), "utf8"), /Val = initial/);
+
+      // Case B: useProjectDir=true reads and persists writes in the real directory without leaving build artifacts.
+      const resProj = await callTool("pb_debug_start", {
+        file: src,
+        useProjectDir: true,
+        startupWaitMs: 3000,
+      });
+      assert.equal(resProj.isError, false, resProj.text);
+      assert.match(resProj.text, /WorkDir:.*\(project\)/);
+      assert.match(resProj.text, /BEFORE=initial/);
+      assert.match(readFileSync(join(dir, "settings.ini"), "utf8"), /Val\s*=\s*updated_by_debug/);
+      assert.deepEqual(readdirSync(dir).sort(), ["settings.ini", "workdir_app.pb"]);
+
+      // Case C: workingDir overrides useProjectDir and uses the specified directory.
+      const resCustom = await callTool("pb_debug_start", {
+        file: src,
+        useProjectDir: true,
+        workingDir: customDir,
+        startupWaitMs: 3000,
+      });
+      assert.equal(resCustom.isError, false, resCustom.text);
+      assert.match(resCustom.text, /WorkDir:.*\(custom\)/);
+      assert.match(resCustom.text, /BEFORE=from_custom/);
+      assert.match(readFileSync(join(customDir, "settings.ini"), "utf8"), /Val\s*=\s*updated_by_debug/);
+
+      // Case D: non-existent workingDir returns a clear validation error.
+      const resMissing = await callTool("pb_debug_start", {
+        file: src,
+        workingDir: join(dir, "does_not_exist"),
+      });
+      assert.equal(resMissing.isError, true);
+      assert.match(resMissing.text, /Working directory not found/);
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(customDir, { recursive: true, force: true });
   }
 });
 
