@@ -161,6 +161,7 @@ The **`pb_check`** and **`pb_run`** tools automatically read the `; IDE Options 
 
 To launch a PureBasic GUI (or console) application interactively while letting the agent observe live `Debug` output and error/warning logs:
 - **`pb_debug_start`** compiles the project using IDE snapshot defaults, `.pbp`, and `; IDE Options` and launches it non-blockingly on macOS (via a PTY so `Debug` output flushes immediately) or in Windows via Parallels (`target: "windows"`).
+- **Working directory options (`useProjectDir`, `workingDir`):** by default the launched app runs inside a temporary staged copy of the project so original files are untouched; pass `useProjectDir: true` to use the real source directory as its working directory (or `workingDir` for a custom directory) while still keeping build outputs and debug logs in the temporary staging folder.
 - **Independent per-flag overrides:** passing e.g. `"debugger": false` disables only `--debugger` while preserving `--thread`, `--linenumbering`, `--optimizer`, `subsystem`, and constants from IDE/`.pbp` untouched (same for `purifier`, `thread`, `optimizer`, `lineNumbering`, `console`, `subsystem`, `constants`, or `useIdeOptions: false`).
 - **`pb_debug_read`** returns incremental (`sinceLastRead: true`) or full **Debug Output** and **Error & Warning Log** entries (`[Warning]`, `[Error]` with file and line numbers) plus live process status.
 - **`pb_debug_stop`** terminates the running app cleanly and cleans up its staged directory.

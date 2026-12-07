@@ -40,7 +40,9 @@ Notable changes to pbmcp. The server version lives in `src/jsonrpc.pb`
   inherits active file, compiler, and flags from the IDE snapshot/`.pbp`/`; IDE Options`
   with independent per-flag overrides (`debugger`, `purifier`, `thread`,
   `optimizer`, `lineNumbering`, `console`, `subsystem`, `constants`,
-  `useIdeOptions`), separates **Debug Output** from **Error & Warning Log**,
+  `useIdeOptions`), optional real/custom working directory execution
+  (`useProjectDir`, `workingDir`) while keeping build artifacts in the staged
+  folder, separates **Debug Output** from **Error & Warning Log**,
   and cleans up processes via `pb_debug_stop`. Covered by `test/tool_debug.test.mjs`.
 - **Built-in native docs index builder and auto-refresh (`pbmcp index`)** —
   new `src/index_builder.pb` (with `src/docs_index.pb` and `src/main.pb`
