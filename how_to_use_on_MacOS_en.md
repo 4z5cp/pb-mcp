@@ -165,15 +165,42 @@ When your Windows VM is running with PureBasic installed (default VM name `"Wind
 | `PBMCP_PARALLELS_STAGE_DIR` | `~/.cache/purebasic-mcp/win-stage` | Shared staging folder for `target: "windows"` |
 | `PBMCP_PARALLELS_DISABLE` | `0` | Set to `1` to skip VM probing in `pb_version` |
 
-### Syncing Context from Windows PureBasic IDE (Optional)
+### What to Set Up Inside the Parallels Windows VM
 
-If you also edit code in the Windows PureBasic IDE inside Parallels (with your Mac home folder shared), build `pbmcp.exe` on Windows (`build.cmd`) and configure the `pbmcp.exe sync` hook in the Windows IDE with:
+To let **`agy` on macOS** also see what you are editing inside the **Windows PureBasic IDE** running in Parallels, complete these steps inside the Windows VM:
 
-```text
-PUREBASIC_MCP_IDE_CONTEXT=\\Mac\Home\.cache\purebasic-mcp\ide-context.json
-```
+1. **Enable Mac home folder sharing** in Parallels VM settings:
+   **Actions → Configure → Options → Sharing → Share Mac** (by default, your macOS home folder is exposed in Windows as both `C:\Mac\Home` and `\\Mac\Home`).
+2. **Build `pbmcp.exe` inside Windows** (from `cmd.exe` inside the VM, in the shared `pb-mcp` folder):
+   ```bat
+   cd /d C:\Mac\Home\path\to\pb-mcp
+   build.cmd
+   pbmcp.exe version
+   ```
+   *(Works with both PureBasic 6.40+ and 5.73 LTS; optionally copy `pbmcp.exe` to a local folder like `C:\Tools\pbmcp.exe`.)*
+3. **Point Windows to the shared snapshot file** (run once in `cmd.exe`, then restart the Windows PureBasic IDE):
+   ```bat
+   setx PUREBASIC_MCP_IDE_CONTEXT "C:\Mac\Home\.cache\purebasic-mcp\ide-context.json"
+   ```
+   *(Either `C:\Mac\Home\...` or `\\Mac\Home\...` works.)*
+4. **Configure External Tools in the Windows PureBasic IDE (`Tools → Configure Tools`)**:
+   - **Sync on Save (`Ctrl+S`):**
+     - **Name:** `pbmcp sync (Save)`
+     - **Commandline:** `C:\Mac\Home\path\to\pb-mcp\pbmcp.exe` *(or `C:\Tools\pbmcp.exe`)*
+     - **Arguments:** `sync --event save --file "%FILE" --cursor %CURSOR --selection %SELECTION --word "%WORD" --project "%PROJECT"`
+     - **Trigger:** `Source code saved`
+     - **Options:** `[x] Run hidden`, `[x] Hide Tool from the Main menu`, `[ ] Wait until tool quits`
+   - **Sync Before Compile/Run (`F5`):**
+     - **Name:** `pbmcp sync (Compile)`
+     - **Commandline:** path to `pbmcp.exe`
+     - **Arguments:** `sync --event compile --file "%FILE" --compilefile "%COMPILEFILE" --cursor %CURSOR --selection %SELECTION --word "%WORD" --project "%PROJECT"`
+     - **Trigger:** `Before Compile/Run`
+     - **Options:** `[x] Run hidden`, `[x] Hide Tool from the Main menu`
+   - *(Optional)* **Manual sync for unsaved selections (`Menu or Shortcut`):** use `--event manual` and `--tempfile "%TEMPFILE"`.
 
-`pb_ide_context` on macOS automatically translates `\\Mac\Home\...` paths back to local macOS paths.
+Once configured:
+- `pb_ide_context` on macOS **automatically translates both prefixes** (`\\Mac\Home\...` and `C:\Mac\Home\...`) back to local macOS paths, so for any project stored in your shared Mac folder `agy` sees the live file from disk, cursor position, and selection.
+- For files stored only on the VM's local `C:\` drive (outside `C:\Mac\Home`), `pb_ide_context` still reports the file path, cursor position, word under cursor, and selected snippet from the snapshot, though it cannot read the rest of the file from macOS disk.
 
 ---
 

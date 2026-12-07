@@ -165,15 +165,42 @@ node tools/build-online-index.mjs "/Applications/PureBasic 6.41 arm64.app/Conten
 | `PBMCP_PARALLELS_STAGE_DIR` | `~/.cache/purebasic-mcp/win-stage` | Общая папка для временного стейджинга |
 | `PBMCP_PARALLELS_DISABLE` | `0` | Поставьте `1`, чтобы отключить опрос ВМ в `pb_version` |
 
-### Синхронизация контекста из Windows PureBasic IDE (по желанию)
+### Что нужно сделать внутри виртуальной машины Parallels (Windows)
 
-Если вы редактируете код в Windows PureBasic IDE внутри Parallels (при расшаренной домашней папке Mac), соберите `pbmcp.exe` под Windows (`build.cmd`) и настройте в Windows IDE хук `pbmcp.exe sync` с переменной окружения:
+Чтобы **agy на macOS** не только проверял Windows-код, но и видел, что происходит в **Windows PureBasic IDE** внутри Parallels, выполните следующие шаги внутри Windows ВМ:
 
-```text
-PUREBASIC_MCP_IDE_CONTEXT=\\Mac\Home\.cache\purebasic-mcp\ide-context.json
-```
+1. **Включите общий доступ к домашней папке Mac** в настройках ВМ Parallels:
+   **Actions → Configure → Options → Sharing → Share Mac** (по умолчанию домашняя папка macOS открывается в Windows как `C:\Mac\Home` и `\\Mac\Home`).
+2. **Соберите `pbmcp.exe` внутри Windows** (в терминале `cmd.exe` внутри ВМ, перейдя в расшаренную папку с проектом `pb-mcp`):
+   ```bat
+   cd /d C:\Mac\Home\path\to\pb-mcp
+   build.cmd
+   pbmcp.exe version
+   ```
+   *(Поддерживается как PureBasic 6.40+, так и 5.73 LTS; при желании можно скопировать `pbmcp.exe` в удобный каталог, например `C:\Tools\pbmcp.exe`.)*
+3. **Укажите общий файл контекста в переменных окружения Windows** (выполните один раз в `cmd.exe`, после чего перезапустите Windows PureBasic IDE):
+   ```bat
+   setx PUREBASIC_MCP_IDE_CONTEXT "C:\Mac\Home\.cache\purebasic-mcp\ide-context.json"
+   ```
+   *(Можно использовать как `C:\Mac\Home\...`, так и `\\Mac\Home\...`.)*
+4. **Добавьте хуки в Windows PureBasic IDE (`Tools → Configure Tools`)**:
+   - **Синхронизация при сохранении (`Ctrl+S`):**
+     - **Name:** `pbmcp sync (Save)`
+     - **Commandline:** `C:\Mac\Home\path\to\pb-mcp\pbmcp.exe` *(или `C:\Tools\pbmcp.exe`)*
+     - **Arguments:** `sync --event save --file "%FILE" --cursor %CURSOR --selection %SELECTION --word "%WORD" --project "%PROJECT"`
+     - **Trigger:** `Source code saved`
+     - **Опции:** `[x] Run hidden`, `[x] Hide Tool from the Main menu`, `[ ] Wait until tool quits`
+   - **Синхронизация перед компиляцией/запуском (`F5`):**
+     - **Name:** `pbmcp sync (Compile)`
+     - **Commandline:** путь к `pbmcp.exe`
+     - **Arguments:** `sync --event compile --file "%FILE" --compilefile "%COMPILEFILE" --cursor %CURSOR --selection %SELECTION --word "%WORD" --project "%PROJECT"`
+     - **Trigger:** `Before Compile/Run`
+     - **Опции:** `[x] Run hidden`, `[x] Hide Tool from the Main menu`
+   - *(По желанию)* **Ручная синхронизация выделения без сохранения (`Menu or Shortcut`):** используйте `--event manual` и `--tempfile "%TEMPFILE"`.
 
-Инструмент `pb_ide_context` на macOS автоматически переведёт пути вида `\\Mac\Home\...` в локальные пути macOS.
+После этого:
+- Инструмент `pb_ide_context` на macOS **автоматически переводит оба префикса** (`\\Mac\Home\...` и `C:\Mac\Home\...`) в локальные пути macOS, поэтому для проектов, лежащих в общей папке Mac, `agy` видит и полный файл с диска, и курсор, и выделение.
+- Если файл открыт только на локальном диске `C:\` внутри ВМ (вне `C:\Mac\Home`), `pb_ide_context` покажет путь, курсор, слово и выделенный фрагмент из снимка (хотя не сможет прочитать остальной файл с диска macOS).
 
 ---
 
