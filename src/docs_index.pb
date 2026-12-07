@@ -285,6 +285,31 @@ Procedure DocsIndexInit()
   ; entry wins.
   gCmdCount = JSONArraySize(cmds)
   gRefCount = JSONArraySize(refs)
+  If gCmdCount = 0 And embedded
+    ; Embedded placeholder is empty; fall back to newest index-*.json in cache dir.
+    Protected cachePath$ = DocsFindNewestIndex(ConfigCacheDir())
+    If cachePath$ <> ""
+      Protected jc.i = LoadJSON(#PB_Any, cachePath$)
+      If jc
+        Protected rootC.i = JSONValue(jc)
+        Protected cmdsC.i = GetJSONMember(rootC, "commands")
+        Protected refsC.i = GetJSONMember(rootC, "reference")
+        If cmdsC And JSONType(cmdsC) = #PB_JSON_Array And refsC And JSONType(refsC) = #PB_JSON_Array And JSONArraySize(cmdsC) > 0
+          FreeJSON(j)
+          j = jc
+          root = rootC
+          cmds = cmdsC
+          refs = refsC
+          gCmdCount = JSONArraySize(cmds)
+          gRefCount = JSONArraySize(refs)
+          path$ = cachePath$
+          embedded = #False
+        Else
+          FreeJSON(jc)
+        EndIf
+      EndIf
+    EndIf
+  EndIf
   If gCmdCount = 0
     ; The committed placeholder (or an index built from an empty tree):
     ; report as no-index with the build hint instead of a working-but-empty

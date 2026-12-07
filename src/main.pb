@@ -27,6 +27,7 @@ EnableExplicit
 XIncludeFile "console.pb"   ; WriteLine / RunFile / RunStdin (declares HandleLine)
 XIncludeFile "jsonrpc.pb"   ; HandleLine + response builders (declares tool hooks)
 XIncludeFile "config.pb"    ; PB home discovery, /VERSION detect, capability flags, ResolvePath
+XIncludeFile "ide_options.pb"; parse '; IDE Options' and .pbp project files into compiler flags
 XIncludeFile "metrics.pb"   ; JSONL metrics (needs config: ConfigCacheDir$, jsonrpc: JsonQ)
 XIncludeFile "docs_index.pb"; index load + search + lookup (needs config, jsonrpc MemberStr)
 XIncludeFile "tool_check.pb"; shared pipeline + pb_check (needs jsonrpc, config, metrics)

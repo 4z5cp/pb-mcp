@@ -1119,10 +1119,11 @@ EndProcedure
 ; One retry when the failure is line-less. Switch spellings are per-OS
 ; constants (#SW_* in config.pb): Windows "/CHECK" "/CONSOLE" "/EXE",
 ; Linux "--check" "--console" "--output" - "/"-switches do not exist there.
-Procedure CompilerStepWithRetry(CompilerExe$, Flag$, SrcFile$, ExeOut$, *r.RunResT)
+Procedure CompilerStepWithRetry(CompilerExe$, Flag$, SrcFile$, ExeOut$, *r.RunResT, ExtraFlags$ = "")
   Protected timeoutMs.i = #CHECK_TIMEOUT_MS
   If Flag$ = #SW_CONSOLE$ : timeoutMs = #COMPILE_TIMEOUT_MS : EndIf
   Protected params$ = Flag$
+  If ExtraFlags$ <> "" : params$ + " " + ExtraFlags$ : EndIf
   If ExeOut$ <> "" : params$ + " " + #SW_EXE$ + " " + ProcQ(ExeOut$) : EndIf
   params$ + " " + ProcQ(SrcFile$)
   Protected cwd$ = GetPathPart(SrcFile$)
@@ -1353,16 +1354,18 @@ EndProcedure
 
 ; Line-less errors (POLINK etc.) print as "Line 0: msg" verbatim - the
 ; golden sessions pin those bytes, so no beautification here.
-Procedure.s FormatCheckResult(DurationMs.i, LineCount.i, Ok.i, TimedOut.i, List Errors.DiagT(), RawTail$, File$, SourceText$, List Buckets$())
+Procedure.s FormatCheckResult(DurationMs.i, LineCount.i, Ok.i, TimedOut.i, List Errors.DiagT(), RawTail$, File$, SourceText$, List Buckets$(), AppliedFlags$ = "")
   Protected out$ = ""
   If Ok
     out$ = "OK — " + Str(LineCount) + " lines, " + Str(DurationMs) + " ms (" + File$ + ")"
+    If AppliedFlags$ <> "" : out$ + Chr(10) + "IDE flags: " + AppliedFlags$ : EndIf
   Else
     If TimedOut
       out$ = "COMPILER TIMEOUT after " + Str(#CHECK_TIMEOUT_MS) + " ms (" + File$ + ")"
     Else
       out$ = "ERRORS (" + Str(ListSize(Errors())) + "):"
     EndIf
+    If AppliedFlags$ <> "" : out$ + Chr(10) + "IDE flags: " + AppliedFlags$ : EndIf
     If TimedOut = #False
       If ListSize(Errors()) > 0
         ; hints between the header and the error lines (fixed order);
@@ -1416,11 +1419,12 @@ Structure CheckResT
   rawTail.s
   sourceText.s
   stagingError.s
+  appliedFlags.s
   List errors.DiagT()
 EndStructure
 
 ; runCheck: temp-copy + /CHECK + parse + rawTail extraction.
-Procedure RunCheck(CompilerExe$, AbsFile$, ProjectRoot$, *c.CheckResT)
+Procedure RunCheck(CompilerExe$, AbsFile$, ProjectRoot$, *c.CheckResT, UseIdeOptions.i = #True, ProjectFile$ = "")
   ClearList(*c\errors())
   *c\ok = #False
   *c\lineCount = 0
@@ -1429,10 +1433,21 @@ Procedure RunCheck(CompilerExe$, AbsFile$, ProjectRoot$, *c.CheckResT)
   *c\rawTail = ""
   *c\sourceText = ""
   *c\stagingError = ""
+  *c\appliedFlags = ""
 
   Protected src$ = ReadSourceWhole(AbsFile$)
   *c\sourceText = src$   ; single read: ToolCheck reuses this for hints/BpScan
   *c\lineCount = SourceLines(src$)
+
+  If UseIdeOptions
+    Protected ideOpts.IdeOptionsT
+    IdeOptionsReset(@ideOpts)
+    IdeOptionsParseSource(src$, @ideOpts, GetPathPart(AbsFile$))
+    If ProjectFile$ <> ""
+      IdeOptionsParsePbp(ProjectFile$, @ideOpts)
+    EndIf
+    *c\appliedFlags = IdeOptionsBuildFlags(@ideOpts, #PB_Compiler_OS, "check")
+  EndIf
 
   Protected copy.TempCopyT
   MakeTempCopy(AbsFile$, ProjectRoot$, @copy)
@@ -1442,7 +1457,7 @@ Procedure RunCheck(CompilerExe$, AbsFile$, ProjectRoot$, *c.CheckResT)
   EndIf
 
   Protected proc.RunResT
-  CompilerStepWithRetry(CompilerExe$, #SW_CHECK$, copy\file, "", @proc)
+  CompilerStepWithRetry(CompilerExe$, #SW_CHECK$, copy\file, "", @proc, *c\appliedFlags)
   CleanupTempDir(copy\dir)
 
   NewList warningsLocal.DiagT()
@@ -1494,6 +1509,29 @@ Procedure ToolCheck(IdValue.i, Args.i)
     ProcedureReturn
   EndIf
 
+  Protected projFileOut.String
+  issue$ = ValidateStrArg(Args, "projectFile", 0, #False, @projFileOut)
+  If issue$ <> ""
+    SendInvalidParams(IdValue, "pb_check", issue$)
+    ProcedureReturn
+  EndIf
+
+  Protected useIdeOpts.i = #True
+  issue$ = ValidateBoolArg(Args, "useIdeOptions", @useIdeOpts)
+  If issue$ <> ""
+    SendInvalidParams(IdValue, "pb_check", issue$)
+    ProcedureReturn
+  EndIf
+
+  Protected projAbs$ = ""
+  If projFileOut\s <> ""
+    projAbs$ = ResolvePath(projFileOut\s)
+    If FileSize(projAbs$) < 0
+      SendTextResult(IdValue, "Project file not found: " + projAbs$, #True)
+      ProcedureReturn
+    EndIf
+  EndIf
+
   Protected abs$ = ResolvePath(fileArg$)
   If FileSize(abs$) = -1
     SendTextResult(IdValue, "File not found: " + abs$, #True)
@@ -1501,7 +1539,7 @@ Procedure ToolCheck(IdValue.i, Args.i)
   EndIf
 
   Protected res.CheckResT
-  RunCheck(compiler$, abs$, rootOut\s, @res)
+  RunCheck(compiler$, abs$, rootOut\s, @res, useIdeOpts, projAbs$)
   If res\stagingError <> ""
     SendTextResult(IdValue, res\stagingError, #True)
     ProcedureReturn
@@ -1524,5 +1562,5 @@ Procedure ToolCheck(IdValue.i, Args.i)
     sourceText$ = res\sourceText
   EndIf
 
-  SendTextResult(IdValue, FormatCheckResult(res\durationMs, res\lineCount, res\ok, res\timedOut, res\errors(), res\rawTail, fileArg$, sourceText$, buckets$()), Bool(Not res\ok))
+  SendTextResult(IdValue, FormatCheckResult(res\durationMs, res\lineCount, res\ok, res\timedOut, res\errors(), res\rawTail, fileArg$, sourceText$, buckets$(), res\appliedFlags), Bool(Not res\ok))
 EndProcedure

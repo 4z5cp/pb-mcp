@@ -90,7 +90,7 @@ Procedure.s JoinArgs(List Args$())
 EndProcedure
 
 ; runConsoleProgram port.
-Procedure RunConsoleProgram(CompilerExe$, AbsFile$, ProjectRoot$, List ProgArgs$(), TimeoutMs.i, *res.RunResultT)
+Procedure RunConsoleProgram(CompilerExe$, AbsFile$, ProjectRoot$, List ProgArgs$(), TimeoutMs.i, *res.RunResultT, UseIdeOptions.i = #True, ProjectFile$ = "")
   ClearList(*res\compileErrors())
   *res\ok = #False
   *res\compileDurationMs = 0
@@ -100,6 +100,17 @@ Procedure RunConsoleProgram(CompilerExe$, AbsFile$, ProjectRoot$, List ProgArgs$
   *res\hasRun = #False
 
   Protected t0.i = ElapsedMilliseconds()
+
+  Protected extraFlags$ = ""
+  If UseIdeOptions
+    Protected ideOpts.IdeOptionsT
+    IdeOptionsReset(@ideOpts)
+    IdeOptionsParseSource(ReadSourceWhole(AbsFile$), @ideOpts, GetPathPart(AbsFile$))
+    If ProjectFile$ <> ""
+      IdeOptionsParsePbp(ProjectFile$, @ideOpts)
+    EndIf
+    extraFlags$ = IdeOptionsBuildFlags(@ideOpts, #PB_Compiler_OS, "run")
+  EndIf
 
   Protected copy.TempCopyT
   MakeTempCopy(AbsFile$, ProjectRoot$, @copy)
@@ -128,7 +139,7 @@ Procedure RunConsoleProgram(CompilerExe$, AbsFile$, ProjectRoot$, List ProgArgs$
   EndIf
 
   If *res\stagingError = ""
-    CompilerStepWithRetry(CompilerExe$, #SW_CONSOLE$, copy\file, exe$, @*res\compileRes)
+    CompilerStepWithRetry(CompilerExe$, #SW_CONSOLE$, copy\file, exe$, @*res\compileRes, extraFlags$)
   EndIf
   *res\compileDurationMs = *res\compileRes\durationMs
   NewList ignoredWarnings.DiagT()
@@ -220,6 +231,29 @@ Procedure ToolRun(IdValue.i, Args.i)
     ProcedureReturn
   EndIf
 
+  Protected projFileOut.String
+  issue$ = ValidateStrArg(Args, "projectFile", 0, #False, @projFileOut)
+  If issue$ <> ""
+    SendInvalidParams(IdValue, "pb_run", issue$)
+    ProcedureReturn
+  EndIf
+
+  Protected useIdeOpts.i = #True
+  issue$ = ValidateBoolArg(Args, "useIdeOptions", @useIdeOpts)
+  If issue$ <> ""
+    SendInvalidParams(IdValue, "pb_run", issue$)
+    ProcedureReturn
+  EndIf
+
+  Protected projAbs$ = ""
+  If projFileOut\s <> ""
+    projAbs$ = ResolvePath(projFileOut\s)
+    If FileSize(projAbs$) < 0
+      SendTextResult(IdValue, "Project file not found: " + projAbs$, #True)
+      ProcedureReturn
+    EndIf
+  EndIf
+
   Protected abs$ = ResolvePath(fileArg$)
   If FileSize(abs$) = -1
     SendTextResult(IdValue, "File not found: " + abs$, #True)
@@ -227,7 +261,7 @@ Procedure ToolRun(IdValue.i, Args.i)
   EndIf
 
   Protected res.RunResultT
-  RunConsoleProgram(compiler$, abs$, rootOut\s, progArgs$(), timeout, @res)
+  RunConsoleProgram(compiler$, abs$, rootOut\s, progArgs$(), timeout, @res, useIdeOpts, projAbs$)
   If res\stagingError <> ""
     SendTextResult(IdValue, res\stagingError, #True)
     ProcedureReturn

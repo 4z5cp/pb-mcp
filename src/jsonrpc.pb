@@ -231,6 +231,19 @@ Procedure.s ValidateIntArg(Args.i, Key$, MinV.i, MaxV.i, *outVal.Integer)
   ProcedureReturn ""
 EndProcedure
 
+; Optional boolean prop (absent = default). "" = valid.
+; The caller presets *outVal\i with the default - absent leaves it untouched.
+Procedure.s ValidateBoolArg(Args.i, Key$, *outVal.Integer)
+  If Args = 0 : ProcedureReturn "" : EndIf
+  Protected m.i = GetJSONMember(Args, Key$)
+  If m = 0 : ProcedureReturn "" : EndIf
+  If JSONType(m) <> #PB_JSON_Boolean
+    ProcedureReturn "Expected boolean, received " + JsonTypeName(m) + " at " + Key$
+  EndIf
+  *outVal\i = GetJSONBoolean(m)
+  ProcedureReturn ""
+EndProcedure
+
 ; invalid-args reply shape: NOT a JSON-RPC error - an isError text result:
 ;   MCP error -32602: Input validation error: Invalid arguments for tool
 ;   <name>: <issues joined "; ">
