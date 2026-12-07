@@ -161,6 +161,42 @@ Procedure.s ConfigDetectVersion(compilerPath$)
   ProcedureReturn version$
 EndProcedure
 
+CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+  ; Score a Windows PureBasic version string (e.g. "6.50" -> 650000).
+  Procedure.i ConfigWinVersionScore(Ver$)
+    If Ver$ = "" : ProcedureReturn 0 : EndIf
+    Protected major.i = Val(StringField(Ver$, 1, "."))
+    Protected minor.i = Val(StringField(Ver$, 2, "."))
+    ProcedureReturn major * 100000 + minor * 1000
+  EndProcedure
+
+  ; Scan a Windows parent directory for PureBasic* installs and pick newest.
+  Procedure ConfigScanWinDir(ParentDir$, ArchBonus.i, *bestScore.Integer, *bestHome.String, *bestVer.String)
+    If ParentDir$ = "" Or FileSize(ParentDir$) <> -2 : ProcedureReturn : EndIf
+    Protected h.i = ExamineDirectory(#PB_Any, ParentDir$, "PureBasic*")
+    If h = 0 : ProcedureReturn : EndIf
+    Protected name$, home$, comp$, ver$, sc.i
+    While NextDirectoryEntry(h)
+      If DirectoryEntryType(h) = #PB_DirectoryEntry_Directory
+        name$ = DirectoryEntryName(h)
+        If name$ = "." Or name$ = ".." : Continue : EndIf
+        home$ = PathJoin(ParentDir$, name$)
+        comp$ = PathJoin(home$, "Compilers\pbcompiler.exe")
+        If FileSize(comp$) >= 0
+          ver$ = ConfigDetectVersion(comp$)
+          sc = ConfigWinVersionScore(ver$) + ArchBonus
+          If sc > *bestScore\i
+            *bestScore\i = sc
+            *bestHome\s = home$
+            *bestVer\s = ver$
+          EndIf
+        EndIf
+      EndIf
+    Wend
+    FinishDirectory(h)
+  EndProcedure
+CompilerEndIf
+
 ; --- accessors (each implies ConfigInit) -----------------------------------
 Procedure ConfigInit()
   If gConfigReady : ProcedureReturn : EndIf
@@ -168,33 +204,29 @@ Procedure ConfigInit()
 
   CompilerSelect #PB_Compiler_OS
     CompilerCase #PB_OS_Windows
-      ; candidate list, plan order: PUREBASIC_HOME > Program Files (x86) >
-      ; Program Files > C:\PureBasic > per-user install. The last entry is
-      ; PB 6.40's default per-user install location (and where build.cmd looks
-      ; on this machine).
-      Protected NewList candidates$()
+      ; Priority: explicit PUREBASIC_HOME first, otherwise scan all standard
+      ; install roots for PureBasic* directories and pick the newest version.
       Protected env$ = GetEnvironmentVariable("PUREBASIC_HOME")
-      Protected lad$ = GetEnvironmentVariable("LOCALAPPDATA")
-      If env$ <> "" : AddElement(candidates$()) : candidates$() = env$ : EndIf
-      AddElement(candidates$()) : candidates$() = "C:\Program Files (x86)\PureBasic"
-      AddElement(candidates$()) : candidates$() = "C:\Program Files\PureBasic"
-      AddElement(candidates$()) : candidates$() = "C:\PureBasic"
-      If lad$ <> ""
-        AddElement(candidates$())
-        candidates$() = lad$ + "\Programs\PureBasic"
+      If env$ <> ""
+        If Right(env$, 1) = "\" : env$ = Left(env$, Len(env$) - 1) : EndIf
+        If FileSize(env$ + "\Compilers\pbcompiler.exe") >= 0
+          gPbHome$ = env$
+        EndIf
       EndIf
 
-      ; isPbHome: directory exists AND carries the compiler.
-      ForEach candidates$()
-        Protected home$ = candidates$()
-        If Right(home$, 1) = "\" : home$ = Left(home$, Len(home$) - 1) : EndIf
-        ; FileSize: -1 = missing, -2 = directory (a valid home), >= 0 = file size
-        If FileSize(home$) = -1 : Continue : EndIf
-        If FileSize(home$ + "\Compilers\pbcompiler.exe") >= 0
-          gPbHome$ = home$
-          Break
+      If gPbHome$ = ""
+        Protected wBestScore.Integer, wBestHome.String, wBestVer.String
+        wBestScore\i = -1 : wBestHome\s = "" : wBestVer\s = ""
+        Protected lad$ = GetEnvironmentVariable("LOCALAPPDATA")
+        ConfigScanWinDir("C:\Program Files", 10000, @wBestScore, @wBestHome, @wBestVer)
+        If lad$ <> ""
+          ConfigScanWinDir(lad$ + "\Programs", 10000, @wBestScore, @wBestHome, @wBestVer)
         EndIf
-      Next
+        ConfigScanWinDir("C:\", 5000, @wBestScore, @wBestHome, @wBestVer)
+        ConfigScanWinDir("C:\Program Files (x86)", 0, @wBestScore, @wBestHome, @wBestVer)
+        gPbHome$ = wBestHome\s
+        gPbVersion$ = wBestVer\s
+      EndIf
 
       If gPbHome$ = "" : ProcedureReturn : EndIf   ; no install: tools report the error
       gCompilerPath$ = gPbHome$ + "\Compilers\pbcompiler.exe"
@@ -273,7 +305,9 @@ Procedure ConfigInit()
       EndIf
   CompilerEndSelect
 
-  gPbVersion$ = ConfigDetectVersion(gCompilerPath$)
+  If gPbVersion$ = ""
+    gPbVersion$ = ConfigDetectVersion(gCompilerPath$)
+  EndIf
 
   ; capability flags from the detected major version (conservative defaults
   ; when the version string is missing: filter on, exit codes never trusted)

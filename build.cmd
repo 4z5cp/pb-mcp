@@ -16,10 +16,7 @@ set "MSYS2_ARG_CONV_EXCL=*"
 set "PBC="
 if defined PUREBASIC_HOME if exist "%PUREBASIC_HOME%Compilers\pbcompiler.exe" set "PBC=%PUREBASIC_HOME%Compilers\pbcompiler.exe"
 if not defined PBC if defined PUREBASIC_HOME if exist "%PUREBASIC_HOME%\Compilers\pbcompiler.exe" set "PBC=%PUREBASIC_HOME%\Compilers\pbcompiler.exe"
-if not defined PBC if exist "%LOCALAPPDATA%\Programs\PureBasic\Compilers\pbcompiler.exe" set "PBC=%LOCALAPPDATA%\Programs\PureBasic\Compilers\pbcompiler.exe"
-if not defined PBC if exist "C:\Program Files\PureBasic\Compilers\pbcompiler.exe" set "PBC=C:\Program Files\PureBasic\Compilers\pbcompiler.exe"
-if not defined PBC if exist "C:\Program Files (x86)\PureBasic\Compilers\pbcompiler.exe" set "PBC=C:\Program Files (x86)\PureBasic\Compilers\pbcompiler.exe"
-if not defined PBC if exist "C:\PureBasic\Compilers\pbcompiler.exe" set "PBC=C:\PureBasic\Compilers\pbcompiler.exe"
+if not defined PBC for /f "usebackq delims=" %%I in (`powershell -NoProfile -ExecutionPolicy Bypass -Command "$best=-1;$pick='';foreach($pair in @(@('C:\Program Files',10000),@($env:LOCALAPPDATA+'\Programs',10000),@('C:\',5000),@('C:\Program Files (x86)',0))){if($pair[0] -and (Test-Path $pair[0])){Get-ChildItem -LiteralPath $pair[0] -Directory -Filter 'PureBasic*' -ErrorAction SilentlyContinue|ForEach-Object{$c=Join-Path $_.FullName 'Compilers\pbcompiler.exe';if(Test-Path $c){$v=(& $c /VERSION 2>&1|Out-String);if($v -match 'PureBasic\s+(\d+)\.(\d+)'){$sc=[int]$matches[1]*100000+[int]$matches[2]*1000+$pair[1];if($sc -gt $best){$best=$sc;$pick=$c}}}}}};if($pick){Write-Output $pick}"`) do set "PBC=%%I"
 if not defined PBC (
     echo build.cmd: pbcompiler.exe not found - set PUREBASIC_HOME or install PB 6.40 under %%LOCALAPPDATA%%\Programs\PureBasic
     exit /b 1

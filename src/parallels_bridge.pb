@@ -99,6 +99,49 @@ Procedure.s ParallelsDetectCompilerVersion(VmName$, WinPb$)
   ProcedureReturn version$
 EndProcedure
 
+Procedure.i ParallelsVersionScore(Ver$)
+  If Ver$ = "" : ProcedureReturn 0 : EndIf
+  Protected major.i = Val(StringField(Ver$, 1, "."))
+  Protected minor.i = Val(StringField(Ver$, 2, "."))
+  ProcedureReturn major * 100000 + minor * 1000
+EndProcedure
+
+; Scan a Windows parent directory inside the VM for PureBasic* installs.
+Procedure ParallelsScanWinParent(VmName$, ParentDir$, ArchBonus.i, *bestScore.Integer, *bestPb.String, *bestVer.String)
+  If ParentDir$ = "" : ProcedureReturn : EndIf
+  Protected pattern$ = ParentDir$
+  If Right(pattern$, 1) <> "\" : pattern$ + "\" : EndIf
+  pattern$ + "PureBasic*"
+
+  Protected dirProc.RunResT
+  RunProcessCapture(ParallelsCliPath(), "exec " + ProcQ(VmName$) + " --current-user cmd.exe /c dir /b /ad " + ProcQ(pattern$), "", 5000, @dirProc)
+  If dirProc\spawnFailed Or dirProc\exitCode <> 0 : ProcedureReturn : EndIf
+
+  Protected norm$ = ReplaceString(dirProc\stdout, Chr(13) + Chr(10), Chr(10))
+  norm$ = ReplaceString(norm$, Chr(13), Chr(10))
+  Protected n.i = CountString(norm$, Chr(10)) + 1
+  Protected i.i, folder$, baseDir$, candPb$, ver$, sc.i
+  baseDir$ = ParentDir$
+  If Right(baseDir$, 1) = "\" : baseDir$ = Left(baseDir$, Len(baseDir$) - 1) : EndIf
+
+  For i = 1 To n
+    folder$ = Trim(StringField(norm$, i, Chr(10)))
+    If folder$ = "" Or LCase(folder$) = "yes" : Continue : EndIf
+    If Left(LCase(folder$), 9) <> "purebasic" : Continue : EndIf
+    If FindString(folder$, "\", 1) Or FindString(folder$, "/", 1) Or FindString(folder$, ":", 1) : Continue : EndIf
+    candPb$ = baseDir$ + "\" + folder$ + "\Compilers\pbcompiler.exe"
+    ver$ = ParallelsDetectCompilerVersion(VmName$, candPb$)
+    If ver$ <> ""
+      sc = ParallelsVersionScore(ver$) + ArchBonus
+      If sc > *bestScore\i
+        *bestScore\i = sc
+        *bestPb\s = candPb$
+        *bestVer\s = ver$
+      EndIf
+    EndIf
+  Next
+EndProcedure
+
 Procedure.i ParallelsEnsureReady(*winPb.String, *winVer.String, *winShare.String, *errOut.String)
   *winPb\s = "" : *winVer\s = "" : *winShare\s = "" : *errOut\s = ""
   Protected vm$ = ParallelsVmName()
@@ -146,17 +189,36 @@ Procedure.i ParallelsEnsureReady(*winPb.String, *winVer.String, *winShare.String
       ProcedureReturn #False
     EndIf
   Else
-    Protected NewList winCands$()
-    AddElement(winCands$()) : winCands$() = "C:\Program Files\PureBasic\Compilers\pbcompiler.exe"
-    AddElement(winCands$()) : winCands$() = "C:\Program Files (x86)\PureBasic\Compilers\pbcompiler.exe"
-    AddElement(winCands$()) : winCands$() = "C:\PureBasic\Compilers\pbcompiler.exe"
-    ForEach winCands$()
-      foundVer$ = ParallelsDetectCompilerVersion(vm$, winCands$())
-      If foundVer$ <> ""
-        foundPb$ = winCands$()
-        Break
-      EndIf
-    Next
+    Protected bestScore.Integer, bestPb.String, bestVer.String
+    bestScore\i = -1 : bestPb\s = "" : bestVer\s = ""
+    ParallelsScanWinParent(vm$, "C:\Program Files", 10000, @bestScore, @bestPb, @bestVer)
+    ParallelsScanWinParent(vm$, "C:\", 5000, @bestScore, @bestPb, @bestVer)
+    ParallelsScanWinParent(vm$, "C:\Program Files (x86)", 0, @bestScore, @bestPb, @bestVer)
+
+    Protected ladProc.RunResT
+    RunProcessCapture(cli$, "exec " + ProcQ(vm$) + " --current-user cmd.exe /c echo %LOCALAPPDATA%", "", 5000, @ladProc)
+    Protected lad$ = TrimAll(ladProc\stdout)
+    If lad$ <> "" And UCase(lad$) <> "YES" And UCase(lad$) <> "%LOCALAPPDATA%" And FindString(lad$, ":\", 1) > 0
+      ParallelsScanWinParent(vm$, lad$ + "\Programs", 10000, @bestScore, @bestPb, @bestVer)
+    EndIf
+
+    foundPb$ = bestPb\s
+    foundVer$ = bestVer\s
+
+    ; Fallback to fixed candidate paths when directory listing is unavailable.
+    If foundPb$ = ""
+      Protected NewList winCands$()
+      AddElement(winCands$()) : winCands$() = "C:\Program Files\PureBasic\Compilers\pbcompiler.exe"
+      AddElement(winCands$()) : winCands$() = "C:\Program Files (x86)\PureBasic\Compilers\pbcompiler.exe"
+      AddElement(winCands$()) : winCands$() = "C:\PureBasic\Compilers\pbcompiler.exe"
+      ForEach winCands$()
+        foundVer$ = ParallelsDetectCompilerVersion(vm$, winCands$())
+        If foundVer$ <> ""
+          foundPb$ = winCands$()
+          Break
+        EndIf
+      Next
+    EndIf
     If foundPb$ = ""
       *errOut\s = "Windows PureBasic compiler not found inside VM '" + vm$ + "' (set PBMCP_PARALLELS_WIN_PB)"
       ProcedureReturn #False

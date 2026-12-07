@@ -214,10 +214,60 @@ process.exit(1);
     }
   });
 
+  test("parallels (mock): scans all PureBasic* folders and picks newest Windows compiler version", { concurrency: false }, () => {
+    const dir = scratch("pb-prl-scan-");
+    try {
+      const mockCli = join(dir, "scan-prlctl.mjs");
+      writeFileSync(mockCli, `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] === "status") {
+  console.log(\`VM \${args[1]} exist running\`);
+  process.exit(0);
+}
+if (args[0] === "exec") {
+  const rest = args.slice(3);
+  if (rest[0] === "cmd.exe" && rest[1] === "/c") {
+    const cmdStr = rest.slice(2).join(" ");
+    if (cmdStr.includes("if exist C:\\\\Mac\\\\Home")) { console.log("YES"); process.exit(0); }
+    if (cmdStr.includes("echo %LOCALAPPDATA%")) { console.log("C:\\\\Users\\\\dev\\\\AppData\\\\Local"); process.exit(0); }
+    if (cmdStr.includes("dir /b /ad") && cmdStr.includes("C:\\\\Program Files\\\\PureBasic*")) {
+      console.log("PureBasic");
+      console.log("PureBasic 6.50");
+      console.log("PureBasic6.21");
+      process.exit(0);
+    }
+    process.exit(1);
+  }
+  const exe = rest[0] || "";
+  if (rest.includes("/VERSION")) {
+    if (exe.includes("PureBasic 6.50")) console.log("PureBasic 6.50 (Windows - x64)");
+    else if (exe.includes("PureBasic6.21")) console.log("PureBasic 6.21 (Windows - x64)");
+    else console.log("PureBasic 5.73 LTS (Windows - x64)");
+    process.exit(0);
+  }
+}
+process.exit(1);
+`);
+      chmodSync(mockCli, 0o755);
+
+      const verRes = callTool("pb_version", {}, {
+        PBMCP_PARALLELS_CLI: mockCli,
+        PBMCP_PARALLELS_VM: "Windows 11",
+      });
+      assert.equal(verRes.isError, false, verRes.text);
+      assert.match(verRes.text, /Parallels Windows: VM 'Windows 11' running, PureBasic 6\.50 — C:\\Program Files\\PureBasic 6\.50\\Compilers\\pbcompiler\.exe/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   if (process.env.PBMCP_TEST_PARALLELS === "1") {
     test("parallels (live VM): pb_check and pb_run execute inside Windows 11", { concurrency: false }, () => {
       const dir = scratch("pb-prl-live-");
       try {
+        const verRes = callTool("pb_version", {});
+        assert.equal(verRes.isError, false, verRes.text);
+        assert.match(verRes.text, /Parallels Windows: VM 'Windows 11' running, PureBasic 6\.50 — C:\\Program Files\\PureBasic 6\.50\\Compilers\\pbcompiler\.exe/);
         const goodWin = join(dir, "live_win.pb");
         writeFileSync(goodWin, [
           "EnableExplicit",
