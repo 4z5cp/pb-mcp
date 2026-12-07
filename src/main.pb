@@ -107,6 +107,47 @@ Procedure.i ParseHttpOptions(*port.Integer, *authPath.String, *allowCompiler.Int
   ProcedureReturn #True
 EndProcedure
 
+CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+  ; Internal process-group launcher for macOS (replaces util-linux setsid).
+  ImportC ""
+    MacSetsid() As "_setsid"
+    MacSetpgid(pid.i, pgid.i) As "_setpgid"
+    MacExecvp(*file, *argv) As "_execvp"
+  EndImport
+
+  Procedure RunPgExecMode()
+    Protected cnt.i = CountProgramParameters()
+    If cnt < 3 : End 2 : EndIf
+    Protected cwd$ = ProgramParameter(1)
+    If cwd$ <> "" And cwd$ <> "."
+      SetCurrentDirectory(cwd$)
+    EndIf
+    If MacSetsid() = -1
+      MacSetpgid(0, 0)
+    EndIf
+    Protected argc.i = cnt - 2
+    Protected *argv = AllocateMemory((argc + 1) * SizeOf(Integer))
+    If *argv = 0 : End 127 : EndIf
+    Protected Dim *strs(argc - 1)
+    Protected i.i, arg$, blen.i
+    For i = 0 To argc - 1
+      arg$ = ProgramParameter(i + 2)
+      blen = StringByteLength(arg$, #PB_UTF8) + 1
+      *strs(i) = AllocateMemory(blen)
+      If *strs(i) = 0 : End 127 : EndIf
+      PokeS(*strs(i), arg$, -1, #PB_UTF8)
+      PokeI(*argv + i * SizeOf(Integer), *strs(i))
+    Next
+    PokeI(*argv + argc * SizeOf(Integer), 0)
+    MacExecvp(*strs(0), *argv)
+    End 127
+  EndProcedure
+
+  If ProgramParameter(0) = "_pgexec"
+    RunPgExecMode()
+  EndIf
+CompilerEndIf
+
 If ProgramParameter(0) <> "http"
   StdinCapture()   ; MUST precede OpenConsole() - PB's Linux OpenConsole
                   ; dup()s stdin to an internal fd and CLOSES fd 0 (see
@@ -165,13 +206,13 @@ ElseIf arg$ = "http"
     DocsPreloadStop()
     End 1
   EndIf
-ElseIf arg$ <> ""
-  RunFile(arg$)
-Else
+ElseIf arg$ = "serve" Or arg$ = ""
   DocsPreloadStart()   ; background docs-index preload (serve mode only;
                        ; no-op unless enabled - PBMCP_PRELOAD=0 kills it)
   RunStdin()
   DocsPreloadStop()    ; join the preload worker before teardown (0xC0000005
                        ; exit race - see docs_index.pb)
+Else
+  RunFile(arg$)
 EndIf
 CloseConsole()

@@ -368,6 +368,19 @@ Procedure RunProcessCapture(Exe$, Params$, WorkingDir$, TimeoutMs.i, *r.RunResT)
       p = RunProgram(Exe$, Params$, WorkingDir$,
                      #PB_Program_Open | #PB_Program_Read | #PB_Program_Error | #PB_Program_Hide)
     EndIf
+  CompilerElseIf #PB_Compiler_OS = #PB_OS_MacOS
+    ; Use our built-in _pgexec runner to start a new process group (PGID == PID)
+    ; so KillTree can terminate the child and all its descendants.
+    Protected pgCwd$ = WorkingDir$
+    If pgCwd$ = "" : pgCwd$ = "." : EndIf
+    Protected pgParams$ = "_pgexec " + ProcQ(pgCwd$) + " " + ProcQ(Exe$)
+    If Params$ <> "" : pgParams$ + " " + Params$ : EndIf
+    p = RunProgram(ProgramFilename(), pgParams$, WorkingDir$,
+                   #PB_Program_Open | #PB_Program_Read | #PB_Program_Error | #PB_Program_Hide)
+    If p = 0
+      p = RunProgram(Exe$, Params$, WorkingDir$,
+                     #PB_Program_Open | #PB_Program_Read | #PB_Program_Error | #PB_Program_Hide)
+    EndIf
   CompilerElse
     p = RunProgram(Exe$, Params$, WorkingDir$,
                    #PB_Program_Open | #PB_Program_Read | #PB_Program_Error | #PB_Program_Hide)
@@ -575,6 +588,15 @@ CompilerIf #PB_Compiler_OS = #PB_OS_Linux
   ImportC ""
     ProjectStatx(dirfd.i, *pathname, flags.i, mask.i, *statxbuf) As "statx"
   EndImport
+CompilerElseIf #PB_Compiler_OS = #PB_OS_MacOS
+  ; Use lstat (and lstat$INODE64 on x64) to classify entries without following links.
+  ImportC ""
+    CompilerIf #PB_Compiler_Processor = #PB_Processor_Arm64
+      ProjectMacLstat(*pathname, *statbuf) As "_lstat"
+    CompilerElse
+      ProjectMacLstat(*pathname, *statbuf) As "_lstat$INODE64"
+    CompilerEndIf
+  EndImport
 CompilerEndIf
 
 Structure TempCopyT
@@ -607,6 +629,15 @@ Procedure.s ProjectNormalizedPath(Path$)
   Wend
   CompilerIf #PB_Compiler_OS = #PB_OS_Windows
     normalized$ = LCase(normalized$)
+  CompilerElseIf #PB_Compiler_OS = #PB_OS_MacOS
+    ; Canonicalize macOS OS root symlinks (/var, /tmp, /etc -> /private/...).
+    If normalized$ = "/var" Or Left(normalized$, 5) = "/var/"
+      normalized$ = "/private" + normalized$
+    ElseIf normalized$ = "/tmp" Or Left(normalized$, 5) = "/tmp/"
+      normalized$ = "/private" + normalized$
+    ElseIf normalized$ = "/etc" Or Left(normalized$, 5) = "/etc/"
+      normalized$ = "/private" + normalized$
+    EndIf
   CompilerEndIf
   ProcedureReturn normalized$
 EndProcedure
@@ -621,7 +652,7 @@ EndProcedure
 
 Procedure.i ProjectIsFilesystemRoot(Path$)
   Protected normalized$ = ProjectNormalizedPath(Path$)
-  CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux Or #PB_Compiler_OS = #PB_OS_MacOS
     ProcedureReturn Bool(normalized$ = "/")
   CompilerElse
     If Len(normalized$) = 3 And Mid(normalized$, 2, 1) = ":" And Right(normalized$, 1) = "\"
@@ -651,6 +682,33 @@ Procedure.i ProjectNativeType(Path$, *stage.ProjectStageT)
       ProcedureReturn 1
     EndIf
     ProcedureReturn 0
+  CompilerElseIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected mPathBytes.i = StringByteLength(Path$, #PB_UTF8) + 1
+    Protected *mNativePath = AllocateMemory(mPathBytes)
+    Protected *mMetadata = AllocateMemory(256)
+    If *mNativePath = 0 Or *mMetadata = 0
+      If *mNativePath : FreeMemory(*mNativePath) : EndIf
+      If *mMetadata : FreeMemory(*mMetadata) : EndIf
+      *stage\error = "out of memory checking filesystem entry " + Path$
+      ProcedureReturn -1
+    EndIf
+    PokeS(*mNativePath, Path$, -1, #PB_UTF8)
+    If ProjectMacLstat(*mNativePath, *mMetadata) <> 0
+      FreeMemory(*mNativePath)
+      FreeMemory(*mMetadata)
+      *stage\error = "cannot read no-follow filesystem metadata for " + Path$
+      ProcedureReturn -1
+    EndIf
+    ; Darwin struct stat st_mode (uint16_t) is at byte offset 4 on arm64 and x64.
+    Protected mMode.i = PeekU(*mMetadata + 4)
+    FreeMemory(*mNativePath)
+    FreeMemory(*mMetadata)
+    Select mMode & $F000
+      Case $8000 : ProcedureReturn 0 ; regular file
+      Case $4000 : ProcedureReturn 1 ; directory
+      Case $A000 : ProcedureReturn 3 ; symbolic link
+      Default    : ProcedureReturn 2 ; FIFO/socket/device/other special entry
+    EndSelect
   CompilerElse
     Protected pathBytes.i = StringByteLength(Path$, #PB_UTF8) + 1
     Protected *nativePath = AllocateMemory(pathBytes)
@@ -685,7 +743,8 @@ EndProcedure
 Procedure.i ProjectCheckPathComponents(InputPath$, *stage.ProjectStageT)
   Protected path$ = ResolvePath(InputPath$)
   Protected current$ = "", start.i = 1, i.i, component$, kind.i
-  CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux Or #PB_Compiler_OS = #PB_OS_MacOS
+    path$ = ProjectNormalizedPath(path$)
     current$ = "/" : start = 2
   CompilerElse
     path$ = ReplaceString(path$, "/", "\")
@@ -909,7 +968,7 @@ Procedure MakeTempCopy(SourceFile$, ProjectRoot$, *t.TempCopyT)
   EndIf
 
   Protected base$ = GetTemporaryDirectory()
-  CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux Or #PB_Compiler_OS = #PB_OS_MacOS
     ; Keep ProcQ arguments whitespace-free when TMPDIR contains spaces.
     If (FindString(base$, " ", 1) Or FindString(base$, Chr(9), 1)) And FileSize("/tmp") = -2
       base$ = "/tmp"

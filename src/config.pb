@@ -42,6 +42,15 @@ CompilerSelect #PB_Compiler_OS
     #SW_CHECK$   = "--check"
     #SW_CONSOLE$ = "--console"
     #SW_EXE$     = "--output"      ; /EXE has no Linux equivalent
+  CompilerCase #PB_OS_MacOS
+    #PathSep$    = "/"
+    #BinName$    = "pbmcp"
+    #ExeSuffix$  = ""
+    #ProgReadFmt = #PB_UTF8
+    #SW_VERSION$ = "--version"
+    #SW_CHECK$   = "--check"
+    #SW_CONSOLE$ = "--console"
+    #SW_EXE$     = "--output"
 CompilerEndSelect
 
 ; Separator-aware path join for every *path join* outside this file's own
@@ -60,6 +69,62 @@ Global gCompilerPath$ = ""
 Global gPbVersion$    = ""
 Global gCapBannerFilter.i    = #True   ; conservative defaults until init:
 Global gCapVersionExitCode.i = #True   ; filter on, never trust exit codes
+
+CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+  ; Score a macOS PureBasic .app bundle name by version and CPU architecture.
+  ; Native architecture gets +10000, generic bundle name gets +5000, and higher
+  ; PureBasic versions (e.g. 6.50 > 6.41 > 5.73) rank higher.
+  Procedure.i ConfigScoreMacBundle(BundleName$)
+    Protected lc$ = LCase(BundleName$)
+    Protected score.i = 0
+    Protected hasArm.i = Bool(FindString(lc$, "arm64", 1) > 0)
+    Protected hasX64.i = Bool(FindString(lc$, "x64", 1) > 0 Or FindString(lc$, "x86_64", 1) > 0)
+
+    CompilerIf #PB_Compiler_Processor = #PB_Processor_Arm64
+      If hasArm : score + 10000
+      ElseIf Not hasX64 : score + 5000
+      EndIf
+    CompilerElse
+      If hasX64 : score + 10000
+      ElseIf Not hasArm : score + 5000
+      EndIf
+    CompilerEndIf
+
+    Protected verScore.i = 600
+    Protected re.i = CreateRegularExpression(#PB_Any, "(\d+)\.(\d+)")
+    If re
+      If ExamineRegularExpression(re, lc$)
+        If NextRegularExpressionMatch(re)
+          verScore = Val(RegularExpressionGroup(re, 1)) * 100 + Val(RegularExpressionGroup(re, 2))
+        EndIf
+      EndIf
+      FreeRegularExpression(re)
+    EndIf
+    ProcedureReturn score + verScore
+  EndProcedure
+
+  ; Scan a parent directory (e.g. /Applications) for PureBasic*.app bundles.
+  Procedure ConfigScanMacApps(ParentDir$, *bestScore.Integer, *bestHome.String)
+    Protected h.i = ExamineDirectory(#PB_Any, ParentDir$, "PureBasic*.app")
+    If h = 0 : ProcedureReturn : EndIf
+    Protected name$, resHome$, comp$, sc.i
+    While NextDirectoryEntry(h)
+      If DirectoryEntryType(h) = #PB_DirectoryEntry_Directory
+        name$ = DirectoryEntryName(h)
+        resHome$ = PathJoin(PathJoin(ParentDir$, name$), "Contents/Resources")
+        comp$ = PathJoin(resHome$, "compilers/pbcompiler")
+        If FileSize(comp$) >= 0
+          sc = ConfigScoreMacBundle(name$)
+          If sc > *bestScore\i
+            *bestScore\i = sc
+            *bestHome\s = resHome$
+          EndIf
+        EndIf
+      EndIf
+    Wend
+    FinishDirectory(h)
+  EndProcedure
+CompilerEndIf
 
 ; --- version detect (shared: config discovery + index builder) -------------
 ; Spawns <compilerPath> with the version switch, drains stdout with a timeout
@@ -163,6 +228,49 @@ Procedure ConfigInit()
         ; (gPbHome$ stays "" - only the compiler path is known)
         gCompilerPath$ = "pbcompiler"
       EndIf
+
+    CompilerCase #PB_OS_MacOS
+      Protected macCompEnv$ = GetEnvironmentVariable("PBMCP_PB_COMPILER")
+      If macCompEnv$ <> "" And FileSize(macCompEnv$) >= 0
+        gCompilerPath$ = macCompEnv$
+        Protected suffix$ = "/compilers/pbcompiler"
+        If Len(macCompEnv$) > Len(suffix$) And Right(macCompEnv$, Len(suffix$)) = suffix$
+          gPbHome$ = Left(macCompEnv$, Len(macCompEnv$) - Len(suffix$))
+        EndIf
+      EndIf
+
+      If gCompilerPath$ = ""
+        Protected macEnv$ = GetEnvironmentVariable("PUREBASIC_HOME")
+        If macEnv$ <> ""
+          If Right(macEnv$, 1) = "/" : macEnv$ = Left(macEnv$, Len(macEnv$) - 1) : EndIf
+          If FileSize(macEnv$ + "/compilers/pbcompiler") >= 0
+            gPbHome$ = macEnv$
+            gCompilerPath$ = gPbHome$ + "/compilers/pbcompiler"
+          ElseIf FileSize(macEnv$ + "/Contents/Resources/compilers/pbcompiler") >= 0
+            gPbHome$ = macEnv$ + "/Contents/Resources"
+            gCompilerPath$ = gPbHome$ + "/compilers/pbcompiler"
+          EndIf
+        EndIf
+      EndIf
+
+      If gCompilerPath$ = ""
+        Protected bestScore.Integer, bestHome.String
+        bestScore\i = -1
+        bestHome\s = ""
+        ConfigScanMacApps("/Applications", @bestScore, @bestHome)
+        ConfigScanMacApps(GetHomeDirectory() + "Applications", @bestScore, @bestHome)
+        If bestHome\s <> ""
+          gPbHome$ = bestHome\s
+          gCompilerPath$ = gPbHome$ + "/compilers/pbcompiler"
+        Else
+          gCompilerPath$ = "pbcompiler"
+        EndIf
+      EndIf
+
+      ; macOS pbcompiler requires PUREBASIC_HOME pointing to Contents/Resources.
+      If gPbHome$ <> ""
+        SetEnvironmentVariable("PUREBASIC_HOME", gPbHome$)
+      EndIf
   CompilerEndSelect
 
   gPbVersion$ = ConfigDetectVersion(gCompilerPath$)
@@ -213,7 +321,7 @@ EndProcedure
 ; relative paths anchor at the cwd; no drive or UNC logic. Tool-facing
 ; semantics on both OSes: absolute paths in, absolute paths out.
 Procedure.s ResolvePath(P$)
-  CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux Or #PB_Compiler_OS = #PB_OS_MacOS
     Protected lroot$ = "", lrest$ = P$
     If Left(lrest$, 1) = "/"
       lroot$ = "/"
@@ -305,7 +413,7 @@ EndProcedure
 ; Windows: %LOCALAPPDATA%\purebasic-mcp holds the docs index + metrics.jsonl.
 ; Linux (port Phase 1): ${XDG_CACHE_HOME:-~/.cache}/purebasic-mcp.
 Procedure.s ConfigCacheDir()
-  CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux Or #PB_Compiler_OS = #PB_OS_MacOS
     Protected base$ = GetEnvironmentVariable("XDG_CACHE_HOME")
     If base$ = ""
       base$ = GetHomeDirectory() + ".cache"   ; GetHomeDirectory ends with "/"

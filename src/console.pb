@@ -41,6 +41,17 @@ ImportC ""
 EndImport
 
 Global gStdinFd.i = -1
+CompilerElseIf #PB_Compiler_OS = #PB_OS_MacOS
+; On macOS use non-variadic dup(0) (ARM64 ABI passes variadic fcntl args on stack)
+; and underscore-prefixed Mach-O C symbols.
+ImportC ""
+  StdinDup(fd.i) As "_dup"
+  StdinRead(fd.i, *buf, count.i) As "_read"
+  StdinWrite(fd.i, *buf, count.i) As "_write"
+  StdinClose(fd.i) As "_close"
+EndImport
+
+Global gStdinFd.i = -1
 CompilerEndIf
 
 ; MUST run before OpenConsole() (see the block above for why). Windows: a
@@ -50,6 +61,8 @@ CompilerEndIf
 Procedure StdinCapture()
   CompilerIf #PB_Compiler_OS = #PB_OS_Linux
     gStdinFd = StdinDupFd(0, #F_DUPFD, 0)
+  CompilerElseIf #PB_Compiler_OS = #PB_OS_MacOS
+    gStdinFd = StdinDup(0)
   CompilerEndIf
 EndProcedure
 
@@ -60,7 +73,24 @@ Procedure WriteLine(Text$)
   Protected *buf = AllocateMemory(len + 1)
   If *buf = 0 : End 1 : EndIf   ; OOM: the protocol line cannot be built
   PokeS(*buf, s$, -1, #PB_UTF8)
-  WriteConsoleData(*buf, len)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    ; Write directly to fd 1 so piped MCP responses are not block-buffered by stdio.
+    Protected written.i = 0, n.i, errStreak.i = 0
+    While written < len
+      n = StdinWrite(1, *buf + written, len - written)
+      If n > 0
+        written + n
+        errStreak = 0
+      ElseIf n < 0
+        errStreak + 1
+        If errStreak > 64 : Break : EndIf
+      Else
+        Break
+      EndIf
+    Wend
+  CompilerElse
+    WriteConsoleData(*buf, len)
+  CompilerEndIf
   FreeMemory(*buf)
 EndProcedure
 
@@ -109,7 +139,7 @@ Procedure RunStdin()
   Protected *buf = AllocateMemory(cap)
   If *buf = 0 : End 1 : EndIf   ; same contract as the grow path below
   Protected len.i = 0, n.i, start.i, i.i, errStreak.i
-  CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux Or #PB_Compiler_OS = #PB_OS_MacOS
     Protected fd.i = gStdinFd      ; the captured stdin (see StdinCapture);
     If fd < 0 : fd = 0 : EndIf     ; uncaptured degenerate case: try fd 0
   CompilerEndIf
@@ -149,7 +179,7 @@ Procedure RunStdin()
     EndIf
   Until n = 0
   If len > 0 : HandleRawLine(*buf, len) : EndIf  ; last line without LF
-  CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux Or #PB_Compiler_OS = #PB_OS_MacOS
     If gStdinFd >= 0                         ; release the captured stdin
       StdinClose(gStdinFd)
       gStdinFd = -1

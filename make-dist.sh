@@ -30,7 +30,13 @@ mkdir -p dist/skills/purebasic || fail
 
 echo "make-dist: building pbmcp"
 export PBMCP_OUT="$(pwd)/dist/pbmcp"
-if ! bash build.sh; then
+BUILD_ARG=""
+if [ "$(uname -s)" = "Darwin" ]; then
+  if ls -d /Applications/PureBasic*arm64*.app >/dev/null 2>&1 && ls -d /Applications/PureBasic*x64*.app >/dev/null 2>&1; then
+    BUILD_ARG="universal"
+  fi
+fi
+if ! bash build.sh $BUILD_ARG; then
   echo "make-dist: build FAILED - if dist/pbmcp is locked, close the MCP client using it and re-run"
   exit 1
 fi
