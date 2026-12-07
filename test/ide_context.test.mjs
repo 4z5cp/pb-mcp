@@ -121,7 +121,7 @@ test("ide-context: pbmcp sync captures CLI + PB_TOOL_* env, .pbp mainFile, selec
     ], { PUREBASIC_MCP_IDE_CONTEXT: ctxPath });
 
     const tools = msgs.find((m) => m.id === 2)?.result?.tools ?? [];
-    assert.equal(tools.length, 6);
+    assert.equal(tools.length, 9);
     assert.equal(tools.some((t) => t.name === "pb_ide_context"), true);
 
     const ctxRes = msgs.find((m) => m.id === 3)?.result;

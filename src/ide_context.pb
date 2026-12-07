@@ -278,6 +278,7 @@ Procedure RunSyncMode()
   ; Overlay PB_TOOL_* flags provided directly by the PureBasic IDE.
   If GetEnvironmentVariable("PB_TOOL_Thread") = "1" : ideOpts\thread = #True : EndIf
   If GetEnvironmentVariable("PB_TOOL_Debugger") = "1" : ideOpts\debugger = #True : EndIf
+  If GetEnvironmentVariable("PB_TOOL_Purifier") = "1" : ideOpts\purifier = #True : EndIf
   If GetEnvironmentVariable("PB_TOOL_OnError") = "1" : ideOpts\onError = #True : EndIf
   If GetEnvironmentVariable("PB_TOOL_XPSkin") = "1" : ideOpts\xpSkin = #True : EndIf
   Protected envSub$ = GetEnvironmentVariable("PB_TOOL_SubSystem")
@@ -358,8 +359,11 @@ Procedure RunSyncMode()
   SetJSONBoolean(AddJSONMember(optsObj, "sharedLib"), ideOpts\sharedLib)
   SetJSONBoolean(AddJSONMember(optsObj, "onError"), ideOpts\onError)
   SetJSONBoolean(AddJSONMember(optsObj, "optimizer"), ideOpts\optimizer)
+  SetJSONBoolean(AddJSONMember(optsObj, "purifier"), ideOpts\purifier)
   SetJSONBoolean(AddJSONMember(optsObj, "debugger"), ideOpts\debugger)
   SetJSONBoolean(AddJSONMember(optsObj, "xpSkin"), ideOpts\xpSkin)
+  SetJSONBoolean(AddJSONMember(optsObj, "admin"), ideOpts\admin)
+  SetJSONBoolean(AddJSONMember(optsObj, "userMode"), ideOpts\userMode)
   SetJSONBoolean(AddJSONMember(optsObj, "dpiAware"), ideOpts\dpiAware)
   SetJSONString(AddJSONMember(optsObj, "subsystem"), ideOpts\subsystem)
   Protected constArr.i = AddJSONMember(optsObj, "constants")
@@ -576,4 +580,82 @@ Procedure ToolIdeContext(IdValue.i, Args.i)
 
   FreeJSON(json)
   SendTextResult(IdValue, CapText(out$, #IDE_CTX_OUTPUT_CAP), #False)
+EndProcedure
+
+Structure IdeSnapshotT
+  valid.i
+  hostOs.s
+  activeFile.s
+  mainFile.s
+  projectFile.s
+  projectRoot.s
+  compilerPath.s
+  opts.IdeOptionsT
+EndStructure
+
+Procedure.i IdeSnapBool(Obj.i, Key$, DefaultVal.i = #False)
+  If Obj = 0 : ProcedureReturn DefaultVal : EndIf
+  Protected m.i = GetJSONMember(Obj, Key$)
+  If m And JSONType(m) = #PB_JSON_Boolean
+    ProcedureReturn GetJSONBoolean(m)
+  EndIf
+  ProcedureReturn DefaultVal
+EndProcedure
+
+; Load the latest ide-context.json snapshot and translate Windows share paths on macOS.
+Procedure.i IdeLoadSnapshot(*snap.IdeSnapshotT)
+  *snap\valid = #False
+  *snap\hostOs = ""
+  *snap\activeFile = ""
+  *snap\mainFile = ""
+  *snap\projectFile = ""
+  *snap\projectRoot = ""
+  *snap\compilerPath = ""
+  IdeOptionsReset(@*snap\opts)
+
+  Protected ctxPath$ = IdeContextPath()
+  If FileSize(ctxPath$) < 0 : ProcedureReturn #False : EndIf
+  Protected json.i = LoadJSON(#PB_Any, ctxPath$)
+  If json = 0 : ProcedureReturn #False : EndIf
+
+  Protected root.i = JSONValue(json)
+  *snap\hostOs = LCase(MemberStr(root, "hostOs", ""))
+  *snap\activeFile = IdeTranslatePathForHost(MemberStr(root, "activeFile", ""), *snap\hostOs)
+  *snap\mainFile = IdeTranslatePathForHost(MemberStr(root, "mainFile", ""), *snap\hostOs)
+  *snap\projectFile = IdeTranslatePathForHost(MemberStr(root, "projectFile", ""), *snap\hostOs)
+  *snap\projectRoot = IdeTranslatePathForHost(MemberStr(root, "projectRoot", ""), *snap\hostOs)
+  *snap\compilerPath = MemberStr(root, "compilerPath", "")
+
+  Protected optsObj.i = GetJSONMember(root, "ideOptions")
+  If optsObj And JSONType(optsObj) = #PB_JSON_Object
+    *snap\opts\hasOptions = #True
+    *snap\opts\sourceKind = "snapshot"
+    *snap\opts\thread = IdeSnapBool(optsObj, "thread")
+    *snap\opts\console = IdeSnapBool(optsObj, "console")
+    *snap\opts\sharedLib = IdeSnapBool(optsObj, "sharedLib")
+    *snap\opts\onError = IdeSnapBool(optsObj, "onError")
+    *snap\opts\optimizer = IdeSnapBool(optsObj, "optimizer")
+    *snap\opts\purifier = IdeSnapBool(optsObj, "purifier")
+    *snap\opts\debugger = IdeSnapBool(optsObj, "debugger")
+    *snap\opts\xpSkin = IdeSnapBool(optsObj, "xpSkin")
+    *snap\opts\admin = IdeSnapBool(optsObj, "admin")
+    *snap\opts\userMode = IdeSnapBool(optsObj, "userMode")
+    *snap\opts\dpiAware = IdeSnapBool(optsObj, "dpiAware")
+    Protected sub$ = MemberStr(optsObj, "subsystem", "")
+    If sub$ <> "" And IdeValidSubsystem(sub$) : *snap\opts\subsystem = sub$ : EndIf
+    Protected constArr.i = GetJSONMember(optsObj, "constants")
+    If constArr And JSONType(constArr) = #PB_JSON_Array
+      Protected ci.i
+      For ci = 0 To JSONArraySize(constArr) - 1
+        Protected ce.i = GetJSONElement(constArr, ci)
+        If JSONType(ce) = #PB_JSON_String
+          IdeAddConstant(*snap\opts, GetJSONString(ce))
+        EndIf
+      Next
+    EndIf
+  EndIf
+
+  FreeJSON(json)
+  *snap\valid = #True
+  ProcedureReturn #True
 EndProcedure

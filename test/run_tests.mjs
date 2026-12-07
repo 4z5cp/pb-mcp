@@ -234,11 +234,11 @@ console.log("\n[1] framing + multibyte (100-line session)");
   parsed.forEach((obj, i) => { if (obj && obj.id !== responses[i]) idsOk = false; });
   const initResp = parsed[0], listResp = parsed[1];
   if (initResp) initOk = !!initResp.result?.protocolVersion && !!initResp.result?.serverInfo?.name;
-  if (listResp) listOk = Array.isArray(listResp.result?.tools) && listResp.result.tools.length === 6;
+  if (listResp) listOk = Array.isArray(listResp.result?.tools) && listResp.result.tools.length === 9;
   check("every output line parses as JSON", allJson);
   check("response id sequence intact", idsOk);
   check("initialize result well-formed", initOk);
-  check("tools/list returns the 6 registered tools", listOk);
+  check("tools/list returns the 9 registered tools", listOk);
   const unknownCallResp = parsed.find((o) => o?.result?.isError === true);
   check("multibyte tool name round-trips in error text",
     !!unknownCallResp && unknownNames.every((n) => pipeMode.stdout.toString("utf8").includes(n)));
@@ -306,7 +306,7 @@ console.log("\n[2] protocol + pb_version");
   check("notifications silent (exactly 6 responses for 6 requests)", r.msgs.length === 6, `got ${r.msgs.length}`);
 
   const list = r.byId.get(2);
-  check("tools/list: 6 tools (4 core + pb_version + pb_ide_context)", Array.isArray(list?.result?.tools) && list.result.tools.length === 6);
+  check("tools/list: 9 tools (core + pb_version + pb_ide_context + pb_debug_*)", Array.isArray(list?.result?.tools) && list.result.tools.length === 9);
   check("tools/list: pb_version schema present (PB-only tool)",
     (list?.result?.tools ?? []).some((t) => t?.name === "pb_version"));
   check("tools/list: pb_ide_context schema present",
@@ -703,7 +703,7 @@ console.log("\n[7] file mode + live stdin wiring (all five tools)");
         check("wiring: initialize answered", got[0].result?.serverInfo?.name === "purebasic-mcp-pb");
         setTimeout(() => send(req("tools/list", {})), 25);
       } else if (got.length === 2) {
-        check("wiring: tools/list answered with 6 tools", got[1].result?.tools?.length === 6);
+        check("wiring: tools/list answered with 9 tools", got[1].result?.tools?.length === 9);
         setTimeout(() => send(call("pb_command", { name: "OpenWindow" })), 25);
       } else if (got.length === 3) {
         check("wiring: pb_command answered with docs", String(got[2].result?.content?.[0]?.text).startsWith("OpenWindow  ["));
@@ -795,9 +795,9 @@ console.log("\n[8] missing-index UX (live, scratch dirs only)");
     check("[D] session exits 0, stderr silent", pb.status === 0 && pb.stderr === "", pb.stderr);
     const list = pb.byId.get(2);
     const names = (list?.result?.tools ?? []).map((t) => t?.name).sort();
-    check("[D] tools/list: all 6 tools present",
-      Array.isArray(list?.result?.tools) && list.result.tools.length === 6 &&
-      JSON.stringify(names) === JSON.stringify(["pb_check", "pb_command", "pb_docs_search", "pb_ide_context", "pb_run", "pb_version"]),
+    check("[D] tools/list: all 9 tools present",
+      Array.isArray(list?.result?.tools) && list.result.tools.length === 9 &&
+      JSON.stringify(names) === JSON.stringify(["pb_check", "pb_command", "pb_debug_read", "pb_debug_start", "pb_debug_stop", "pb_docs_search", "pb_ide_context", "pb_run", "pb_version"]),
       JSON.stringify(names));
     check("[D] ping answers {}", !!pb.byId.get(3)?.result && Object.keys(pb.byId.get(3).result).length === 0,
       JSON.stringify(pb.byId.get(3)?.result));

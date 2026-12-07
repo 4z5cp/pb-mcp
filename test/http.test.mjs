@@ -302,7 +302,7 @@ test("http-profile: default HTTP exposes only documentation tools and denies dir
   const names = JSON.parse(listed.body).result.tools.map((tool) => tool.name);
   assert.deepEqual(names, ["pb_docs_search", "pb_command"]);
   const before = tempDirs();
-  for (const name of ["pb_check", "pb_run", "pb_version", "pb_ide_context"]) {
+  for (const name of ["pb_check", "pb_run", "pb_version", "pb_ide_context", "pb_debug_start", "pb_debug_read", "pb_debug_stop"]) {
     const denied = await post(server.port, request(2, "tools/call", { name, arguments: { file: "must-not-run.pb" } }), { "MCP-Protocol-Version": VERSION });
     assert.equal(denied.status, 200);
     assert.equal(JSON.parse(denied.body).result.isError, true);

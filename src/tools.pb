@@ -456,6 +456,44 @@ Procedure ToolList(IdValue.i)
   AddIntProp(GetJSONMember(schema, "properties"), "contextLines", "Lines to show above and below the cursor (default 25)", 0, 150)
   AddBoolProp(GetJSONMember(schema, "properties"), "includeOpenFiles", "Include the list of open IDE files (default true)")
   FinishSchema(schema)
+
+  ; 7. pb_debug_start - compile and launch GUI/console app with live debugger capture
+  schema = AddTool(tools, "pb_debug_start", "Launch PureBasic app with debugger",
+    "Compile and launch a PureBasic GUI or console application non-blockingly using IDE/.pbp options (with " +
+    "independent per-flag overrides). Captures live Debug output plus compile and runtime error/warning logs. " +
+    "Use pb_debug_read to poll live output while interacting with the app, and pb_debug_stop to close it.",
+    #False, #False, #False)
+  AddStrProp(GetJSONMember(schema, "properties"), "file", "Optional .pb source path (defaults to main/active file from IDE snapshot)", 1, 0)
+  AddStrProp(GetJSONMember(schema, "properties"), "projectRoot", "Optional project directory to stage", 1, 0)
+  AddStrProp(GetJSONMember(schema, "properties"), "projectFile", "Optional .pbp project file to read compiler options from", 1, 0)
+  AddStrProp(GetJSONMember(schema, "properties"), "target", ~"Optional target OS: \"macos\", \"windows\" (via Parallels VM), or \"native\"", 1, 20)
+  AddStrProp(GetJSONMember(schema, "properties"), "compiler", ~"Optional compiler override (\"arm64\", \"x64\", or path to pbcompiler / .app)", 1, 0)
+  AddBoolProp(GetJSONMember(schema, "properties"), "useIdeOptions", "Inherit compiler flags from '; IDE Options', .pbp, and IDE snapshot (default true)")
+  AddBoolProp(GetJSONMember(schema, "properties"), "debugger", "Enable CLI debugger capture (default true; pass false to override IDE flag independently)")
+  AddBoolProp(GetJSONMember(schema, "properties"), "purifier", "Enable memory purifier when debugger is enabled (overrides IDE flag independently)")
+  AddBoolProp(GetJSONMember(schema, "properties"), "thread", "Enable thread-safe runtime (overrides IDE flag independently)")
+  AddBoolProp(GetJSONMember(schema, "properties"), "optimizer", "Enable code optimizer (overrides IDE flag independently)")
+  AddBoolProp(GetJSONMember(schema, "properties"), "lineNumbering", "Enable OnError/line numbering (overrides IDE flag independently)")
+  AddBoolProp(GetJSONMember(schema, "properties"), "console", "Build as console app instead of GUI (overrides IDE flag independently)")
+  AddStrProp(GetJSONMember(schema, "properties"), "subsystem", "Optional subsystem name, or empty string to clear IDE subsystem", 0, 64)
+  AddArrayProp(GetJSONMember(schema, "properties"), "constants", "Optional compiler constants (NAME=VALUE) to add or override")
+  AddArrayProp(GetJSONMember(schema, "properties"), "args", "Optional command-line arguments passed to the launched program")
+  AddIntProp(GetJSONMember(schema, "properties"), "startupWaitMs", "Initial wait after launch to collect startup Debug output (default 500, max 10000)", 0, 10000)
+  FinishSchema(schema)
+
+  ; 8. pb_debug_read - inspect Debug Output and Error/Warning Log
+  schema = AddTool(tools, "pb_debug_read", "Read PureBasic debug and error log",
+    "Read Debug output, runtime warnings/errors, and process status from the active pb_debug_start session.",
+    #True, #False, -1)
+  AddBoolProp(GetJSONMember(schema, "properties"), "sinceLastRead", "Return only new output since the previous read (default true; false returns full log)")
+  AddIntProp(GetJSONMember(schema, "properties"), "waitMs", "Optional wait up to N ms for new output before returning (default 0, max 10000)", 0, 10000)
+  FinishSchema(schema)
+
+  ; 9. pb_debug_stop - stop running debug session
+  schema = AddTool(tools, "pb_debug_stop", "Stop PureBasic debug app",
+    "Terminate the running pb_debug_start application, return any final Debug/Error output, and clean up its temp workspace.",
+    #False, #False, #False)
+  FinishSchema(schema)
   EndIf
 
   FinishResponse(json)
@@ -468,7 +506,7 @@ EndProcedure
 Procedure ToolDispatch(IdValue.i, Params.i)
   Protected name$ = MemberStr(Params, "name", "")
   Protected args.i = GetJSONMember(Params, "arguments")
-  If gHttpMode And Not gHttpAllowCompilerTools And (name$ = "pb_check" Or name$ = "pb_run" Or name$ = "pb_version" Or name$ = "pb_ide_context")
+  If gHttpMode And Not gHttpAllowCompilerTools And (name$ = "pb_check" Or name$ = "pb_run" Or name$ = "pb_version" Or name$ = "pb_ide_context" Or name$ = "pb_debug_start" Or name$ = "pb_debug_read" Or name$ = "pb_debug_stop")
     SendTextResult(IdValue, "Tool unavailable in this HTTP profile: " + name$, #True)
     ProcedureReturn
   EndIf
@@ -485,6 +523,12 @@ Procedure ToolDispatch(IdValue.i, Params.i)
       ToolVersion(IdValue, args)
     Case "pb_ide_context"
       ToolIdeContext(IdValue, args)
+    Case "pb_debug_start"
+      ToolDebugStart(IdValue, args)
+    Case "pb_debug_read"
+      ToolDebugRead(IdValue, args)
+    Case "pb_debug_stop"
+      ToolDebugStop(IdValue, args)
     Default
       SendTextResult(IdValue, "MCP error -32602: Tool " + name$ + " not found", #True)
   EndSelect

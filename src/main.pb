@@ -36,6 +36,7 @@ XIncludeFile "tool_check.pb"; shared pipeline + pb_check (needs jsonrpc, config,
 XIncludeFile "tool_run.pb"  ; pb_run (needs tool_check's runner/temp-copy/parsing)
 XIncludeFile "ide_context.pb"; pbmcp sync hook + pb_ide_context tool
 XIncludeFile "parallels_bridge.pb"; macOS <-> Parallels Desktop Windows PureBasic bridge
+XIncludeFile "tool_debug.pb" ; pb_debug_start, pb_debug_read, pb_debug_stop live debugger
 XIncludeFile "tools.pb"     ; registry + docs handlers (implements the hooks)
 XIncludeFile "http.pb"      ; optional localhost Streamable HTTP transport
 
@@ -229,4 +230,5 @@ ElseIf arg$ = "serve" Or arg$ = ""
 Else
   RunFile(arg$)
 EndIf
+DebugSessionShutdown()
 CloseConsole()

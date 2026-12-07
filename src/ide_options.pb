@@ -122,6 +122,22 @@ Procedure IdeAddConstant(*opts.IdeOptionsT, Expr$)
   *opts\constants() = norm$
 EndProcedure
 
+; Add or replace a constant by name (case-insensitive before '=').
+Procedure IdeAddOrReplaceConstant(*opts.IdeOptionsT, Expr$)
+  Protected norm$ = IdeNormalizeConstant(Expr$)
+  If norm$ = "" : ProcedureReturn : EndIf
+  Protected eq.i = FindString(norm$, "=", 1)
+  Protected key$ = LCase(Left(norm$, eq))
+  ForEach *opts\constants()
+    If Left(LCase(*opts\constants()), Len(key$)) = key$
+      *opts\constants() = norm$
+      ProcedureReturn
+    EndIf
+  Next
+  AddElement(*opts\constants())
+  *opts\constants() = norm$
+EndProcedure
+
 Procedure.s IdeResolveRelativePath(BaseDir$, Path$)
   Protected p$ = Trim(Path$)
   If p$ = "" : ProcedureReturn "" : EndIf
@@ -358,6 +374,56 @@ Procedure.s IdeOptionsBuildFlags(*opts.IdeOptionsT, TargetOs.i, Mode$)
       IdeAppendFlag(flags$(), "--subsystem " + IdeQuoteArg(*opts\subsystem))
     EndIf
     If Mode$ = "check" And *opts\console And Not *opts\sharedLib
+      IdeAppendFlag(flags$(), "--console")
+    EndIf
+    ForEach *opts\constants()
+      IdeAppendFlag(flags$(), "--constant " + IdeQuoteArg(*opts\constants()))
+    Next
+  EndIf
+
+  Protected out$ = "", first.i = #True
+  ForEach flags$()
+    If Not first : out$ + " " : EndIf
+    out$ + flags$()
+    first = #False
+  Next
+  ProcedureReturn out$
+EndProcedure
+
+; Convert resolved IDE options into compiler flags for pb_debug_start.
+; Emits --debugger / /DEBUGGER and --purifier / /PURIFIER only when requested.
+Procedure.s IdeOptionsBuildDebugFlags(*opts.IdeOptionsT, TargetOs.i, IncludeDebugger.i, IncludePurifier.i)
+  NewList flags$()
+
+  If TargetOs = #PB_OS_Windows
+    If IncludeDebugger : IdeAppendFlag(flags$(), "/DEBUGGER") : EndIf
+    If IncludeDebugger And IncludePurifier : IdeAppendFlag(flags$(), "/PURIFIER") : EndIf
+    If *opts\thread : IdeAppendFlag(flags$(), "/THREAD") : EndIf
+    If *opts\onError : IdeAppendFlag(flags$(), "/LINENUMBERING") : EndIf
+    If *opts\optimizer : IdeAppendFlag(flags$(), "/OPTIMIZER") : EndIf
+    If *opts\xpSkin : IdeAppendFlag(flags$(), "/XP") : EndIf
+    If *opts\admin : IdeAppendFlag(flags$(), "/ADMIN") : EndIf
+    If *opts\userMode : IdeAppendFlag(flags$(), "/USER") : EndIf
+    If *opts\dpiAware : IdeAppendFlag(flags$(), "/DPIAWARE") : EndIf
+    If *opts\subsystem <> "" And IdeValidSubsystem(*opts\subsystem)
+      IdeAppendFlag(flags$(), "/SUBSYSTEM " + IdeQuoteArg(*opts\subsystem))
+    EndIf
+    If *opts\console And Not *opts\sharedLib
+      IdeAppendFlag(flags$(), "/CONSOLE")
+    EndIf
+    ForEach *opts\constants()
+      IdeAppendFlag(flags$(), "/CONSTANT " + IdeQuoteArg(*opts\constants()))
+    Next
+  Else
+    If IncludeDebugger : IdeAppendFlag(flags$(), "--debugger") : EndIf
+    If IncludeDebugger And IncludePurifier : IdeAppendFlag(flags$(), "--purifier") : EndIf
+    If *opts\thread : IdeAppendFlag(flags$(), "--thread") : EndIf
+    If *opts\onError : IdeAppendFlag(flags$(), "--linenumbering") : EndIf
+    If *opts\optimizer : IdeAppendFlag(flags$(), "--optimizer") : EndIf
+    If *opts\subsystem <> "" And IdeValidSubsystem(*opts\subsystem)
+      IdeAppendFlag(flags$(), "--subsystem " + IdeQuoteArg(*opts\subsystem))
+    EndIf
+    If *opts\console And Not *opts\sharedLib
       IdeAppendFlag(flags$(), "--console")
     EndIf
     ForEach *opts\constants()
