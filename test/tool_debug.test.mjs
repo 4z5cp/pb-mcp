@@ -310,6 +310,59 @@ test("debug: compile error returns structured Error Log without launching", { co
   }
 });
 
+test("debug: GUI .app keeps project working directory and reads relative settings.ini", { concurrency: false }, async () => {
+  const dir = scratch("pb-dbg-cwd-");
+  try {
+    writeFileSync(join(dir, "settings.ini"), "[Rotator]\nPort = /dev/tty.usbmodemTEST\n");
+    const src = join(dir, "cwd_app.pb");
+    writeFileSync(src, [
+      "EnableExplicit",
+      'If OpenWindow(0, 100, 100, 220, 80, "CWD Test", #PB_Window_Invisible)',
+      '  Debug "CWD=" + GetCurrentDirectory()',
+      '  If OpenPreferences("settings.ini", #PB_Preference_GroupSeparator)',
+      '    PreferenceGroup("Rotator")',
+      '    Define p$ = ReadPreferenceString("Port", "COM1")',
+      '    Debug "PORT=" + p$',
+      "    ClosePreferences()",
+      "  Else",
+      '    Debug "PORT=OPEN_FAILED"',
+      "  EndIf",
+      "  CloseWindow(0)",
+      "EndIf",
+      "",
+    ].join("\n"));
+
+    const pbp = join(dir, "cwd_app.pbp");
+    writeFileSync(pbp, [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<project xmlns="http://www.purebasic.com/namespace" version="1.0" creator="PureBasic">',
+      '  <section name="targets">',
+      '    <target name="Default Target" enabled="1" default="1">',
+      '      <inputfile value="cwd_app.pb"/>',
+      '      <options thread="1" debug="1"/>',
+      '      <purifier enable="1"/>',
+      "    </target>",
+      "  </section>",
+      "</project>",
+      "",
+    ].join("\n"));
+
+    await withMcpSession({}, async ({ callTool }) => {
+      const res = await callTool("pb_debug_start", {
+        file: src,
+        projectFile: pbp,
+        startupWaitMs: 3000,
+      });
+      assert.equal(res.isError, false, res.text);
+      assert.match(res.text, /Flags:.*--purifier \(IDE\)/);
+      assert.match(res.text, /PORT=\/dev\/tty\.usbmodemTEST/);
+      assert.doesNotMatch(res.text, /\.app\/Contents\//);
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("debug (Parallels live VM): Windows GUI Debug, Warning, Error, and Stop", {
   concurrency: false,
   skip: process.platform !== "darwin" || process.env.PBMCP_TEST_PARALLELS !== "1",

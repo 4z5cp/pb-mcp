@@ -1028,6 +1028,14 @@ Procedure ToolDebugStart(IdValue.i, Args.i)
     CompilerEndIf
 
     Protected cParams$ = compileFlags$
+    CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+      ; Match PureBasic IDE's -ibp flag so macOS GUI .app bundles keep
+      ; GetCurrentDirectory() in the project folder instead of .app/Contents/.
+      If Not opts\console
+        If cParams$ <> "" : cParams$ + " " : EndIf
+        cParams$ + "--ignorebundlepath"
+      EndIf
+    CompilerEndIf
     If cParams$ <> "" : cParams$ + " " : EndIf
     cParams$ + #SW_EXE$ + " " + ProcQ(outTarget$) + " " + ProcQ(copy\file)
     RunProcessCapture(compiler$, cParams$, runCwd$, #COMPILE_TIMEOUT_MS, @compileRes)

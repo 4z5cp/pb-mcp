@@ -294,6 +294,10 @@ Procedure.i IdeOptionsParsePbp(PbpPath$, *opts.IdeOptionsT)
           If GetXMLAttribute(n, "admin") <> "" : *opts\admin = Bool(GetXMLAttribute(n, "admin") = "1") : EndIf
           If GetXMLAttribute(n, "user") <> "" : *opts\userMode = Bool(GetXMLAttribute(n, "user") = "1") : EndIf
           If GetXMLAttribute(n, "dpiaware") <> "" : *opts\dpiAware = Bool(GetXMLAttribute(n, "dpiaware") = "1") : EndIf
+        Case "purifier"
+          If GetXMLAttribute(n, "enable") <> ""
+            *opts\purifier = Bool(GetXMLAttribute(n, "enable") = "1")
+          EndIf
         Case "subsystem"
           attr$ = GetXMLAttribute(n, "value")
           If IdeValidSubsystem(attr$) : *opts\subsystem = attr$ : EndIf
