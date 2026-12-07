@@ -91,6 +91,19 @@ Notable changes to pbmcp. The server version lives in `src/jsonrpc.pb`
   HTML/CHM docs, and copies `.chm` files into a clean temporary working
   directory (`hh.exe -decompile out help.chm`) so `hh.exe` does not silently
   fail on quoted or space-containing paths on Windows 11.
+- **IDE snapshot scoping in `pb_debug_start`** — `src/tool_debug.pb` applies
+  IDE snapshot defaults (`projectFile`, `projectRoot`, `target`, compiler,
+  flags) only when `file` is omitted or belongs to the snapshot's active file
+  or project root, so unrelated standalone files do not inherit another
+  project's `.pbp` or options.
+- **macOS GUI `.app` working directory in `pb_debug_start`** — `src/tool_debug.pb`
+  passes `--ignorebundlepath` (matching PureBasic IDE's `-ibp`) when compiling
+  macOS GUI `.app` bundles so `GetCurrentDirectory()` stays in the project
+  directory instead of switching into `.app/Contents/` and breaking relative
+  paths such as `settings.ini`.
+- **`.pbp` `<purifier enable="1"/>` parsing** — `src/ide_options.pb`
+  (`IdeOptionsParsePbp`) now parses the standalone `<purifier enable="1"/>`
+  child element inside `.pbp` targets in addition to `<options purifier="1"/>`.
 
 ## 0.4.0
 
