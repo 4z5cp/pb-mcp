@@ -170,7 +170,7 @@ test("ide-context: sync reads unsaved selection from --tempfile", { concurrency:
 });
 
 if (process.platform === "darwin") {
-  test("ide-context: translates Windows Parallels UNC paths to macOS home paths", { concurrency: false }, () => {
+  test("ide-context: translates both Windows Parallels share prefixes (\\\\Mac\\Home and C:\\Mac\\Home) to macOS home paths", { concurrency: false }, () => {
     const dir = scratch("pb-idectx-prl-");
     try {
       const ctxPath = join(dir, "win-context.json");
@@ -178,7 +178,9 @@ if (process.platform === "darwin") {
       const projDir = join(fakeShare, "Projects", "Demo");
       mkdirSync(projDir, { recursive: true });
       const localFile = join(projDir, "win_main.pb");
+      const otherFile = join(projDir, "win_lib.pbi");
       writeFileSync(localFile, "EnableExplicit\nMessageRequester(\"Hi\", \"Win\")\nEnd\n");
+      writeFileSync(otherFile, "; shared lib\n");
 
       writeFileSync(ctxPath, JSON.stringify({
         version: 1,
@@ -187,29 +189,37 @@ if (process.platform === "darwin") {
         event: "save",
         hostOs: "windows",
         activeFile: "\\\\Mac\\Home\\Projects\\Demo\\win_main.pb",
-        mainFile: "\\\\Mac\\Home\\Projects\\Demo\\win_main.pb",
+        mainFile: "C:\\Mac\\Home\\Projects\\Demo\\win_main.pb",
         projectFile: "",
-        projectRoot: "\\\\Mac\\Home\\Projects\\Demo",
+        projectRoot: "C:\\Mac\\Home\\Projects\\Demo",
         compilerPath: "C:\\Program Files\\PureBasic\\Compilers\\pbcompiler.exe",
         word: "MessageRequester",
-        openFiles: ["\\\\Mac\\Home\\Projects\\Demo\\win_main.pb"],
+        openFiles: [
+          "\\\\Mac\\Home\\Projects\\Demo\\win_main.pb",
+          "C:\\Mac\\Home\\Projects\\Demo\\win_lib.pbi",
+        ],
         cursor: { line: 2, column: 1 },
         selection: { startLine: 0, startColumn: 0, endLine: 0, endColumn: 0, text: "" },
         ideOptions: { thread: false, console: false, sharedLib: false, onError: false, optimizer: false, debugger: false, xpSkin: true, dpiAware: true, subsystem: "", constants: [] },
       }));
 
+      const envWithoutShareOverride = {
+        PUREBASIC_MCP_IDE_CONTEXT: ctxPath,
+        PBMCP_PARALLELS_MAC_SHARE: fakeShare,
+      };
+      delete envWithoutShareOverride.PBMCP_PARALLELS_WIN_SHARE;
+
       const msgs = callMcp([], [
         initReq(1),
         { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "pb_ide_context", arguments: {} } },
-      ], {
-        PUREBASIC_MCP_IDE_CONTEXT: ctxPath,
-        PBMCP_PARALLELS_MAC_SHARE: fakeShare,
-        PBMCP_PARALLELS_WIN_SHARE: "\\\\Mac\\Home",
-      });
+      ], envWithoutShareOverride);
       const res = msgs.find((m) => m.id === 2)?.result;
       assert.equal(res?.isError, false);
       const txt = res?.content?.[0]?.text ?? "";
       assert.ok(txt.includes(`Active file:  ${localFile}`), txt);
+      assert.ok(txt.includes(`Main file:    ${localFile}`), txt);
+      assert.ok(txt.includes(`Project root: ${projDir}`), txt);
+      assert.ok(txt.includes(`  ${otherFile}`), txt);
       assert.match(txt, />>>\s+2 \| MessageRequester\("Hi", "Win"\)/);
     } finally {
       rmSync(dir, { recursive: true, force: true });

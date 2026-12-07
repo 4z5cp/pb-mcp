@@ -112,7 +112,12 @@ Procedure HttpAuditEvent(ClientIndex.i, Method$, Tool$, Status.i, Category$, Ela
   If ClientIndex > 0 And SelectElement(gHttpClients(), ClientIndex - 1)
     clientId$ = gHttpClients()\id
   EndIf
-  Protected event$ = "{" + #DQUOTE$ + "timestamp" + #DQUOTE$ + ":" + JsonQ(FormatDate("%yyyy-%mm-%ddT%hh:%ii:%ssZ", DateUTC()))
+  CompilerIf #PB_Compiler_Version >= 600
+    Protected auditTs.q = DateUTC()
+  CompilerElse
+    Protected auditTs.q = Date()
+  CompilerEndIf
+  Protected event$ = "{" + #DQUOTE$ + "timestamp" + #DQUOTE$ + ":" + JsonQ(FormatDate("%yyyy-%mm-%ddT%hh:%ii:%ssZ", auditTs))
   event$ + "," + #DQUOTE$ + "client" + #DQUOTE$ + ":" + JsonQ(Left(clientId$, 80))
   event$ + "," + #DQUOTE$ + "method" + #DQUOTE$ + ":" + JsonQ(Left(Method$, 80))
   event$ + "," + #DQUOTE$ + "tool" + #DQUOTE$ + ":" + JsonQ(Left(Tool$, 80))

@@ -52,30 +52,41 @@ Procedure.s IdeHostOsName()
   CompilerEndSelect
 EndProcedure
 
-; Translate Windows Parallels shared paths (e.g. \\Mac\Home\...) to local macOS paths.
+; Translate Windows Parallels shared paths (e.g. \\Mac\Home\... or C:\Mac\Home\...) to local macOS paths.
 Procedure.s IdeTranslatePathForHost(Path$, SnapshotOs$)
   If Path$ = "" : ProcedureReturn "" : EndIf
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-    Protected winShare$ = GetEnvironmentVariable("PBMCP_PARALLELS_WIN_SHARE")
-    If winShare$ = "" : winShare$ = "\\Mac\Home" : EndIf
-    While Len(winShare$) > 1 And (Right(winShare$, 1) = "\" Or Right(winShare$, 1) = "/")
-      winShare$ = Left(winShare$, Len(winShare$) - 1)
-    Wend
-    Protected normIn$ = ReplaceString(Path$, "/", "\")
-    Protected normShare$ = ReplaceString(winShare$, "/", "\")
-    Protected lcIn$ = LCase(normIn$)
-    Protected lcShare$ = LCase(normShare$)
-    If lcIn$ = lcShare$ Or Left(lcIn$, Len(lcShare$) + 1) = lcShare$ + "\"
-      Protected macShare$ = GetEnvironmentVariable("PBMCP_PARALLELS_MAC_SHARE")
-      If macShare$ = "" : macShare$ = GetHomeDirectory() : EndIf
-      While Len(macShare$) > 1 And Right(macShare$, 1) = "/"
-        macShare$ = Left(macShare$, Len(macShare$) - 1)
-      Wend
-      Protected rest$ = ReplaceString(Mid(normIn$, Len(normShare$) + 1), "\", "/")
-      If rest$ = "" : ProcedureReturn macShare$ : EndIf
-      If Left(rest$, 1) <> "/" : rest$ = "/" + rest$ : EndIf
-      ProcedureReturn macShare$ + rest$
+    Protected NewList winShares$()
+    Protected envShare$ = GetEnvironmentVariable("PBMCP_PARALLELS_WIN_SHARE")
+    If envShare$ <> ""
+      AddElement(winShares$()) : winShares$() = envShare$
+    Else
+      AddElement(winShares$()) : winShares$() = "\\Mac\Home"
+      AddElement(winShares$()) : winShares$() = "C:\Mac\Home"
     EndIf
+
+    Protected normIn$ = ReplaceString(Path$, "/", "\")
+    Protected lcIn$ = LCase(normIn$)
+    Protected macShare$ = GetEnvironmentVariable("PBMCP_PARALLELS_MAC_SHARE")
+    If macShare$ = "" : macShare$ = GetHomeDirectory() : EndIf
+    While Len(macShare$) > 1 And Right(macShare$, 1) = "/"
+      macShare$ = Left(macShare$, Len(macShare$) - 1)
+    Wend
+
+    ForEach winShares$()
+      Protected normShare$ = ReplaceString(winShares$(), "/", "\")
+      While Len(normShare$) > 1 And Right(normShare$, 1) = "\"
+        If Len(normShare$) = 3 And Mid(normShare$, 2, 1) = ":" : Break : EndIf
+        normShare$ = Left(normShare$, Len(normShare$) - 1)
+      Wend
+      Protected lcShare$ = LCase(normShare$)
+      If lcIn$ = lcShare$ Or Left(lcIn$, Len(lcShare$) + 1) = lcShare$ + "\"
+        Protected rest$ = ReplaceString(Mid(normIn$, Len(normShare$) + 1), "\", "/")
+        If rest$ = "" : ProcedureReturn macShare$ : EndIf
+        If Left(rest$, 1) <> "/" : rest$ = "/" + rest$ : EndIf
+        ProcedureReturn macShare$ + rest$
+      EndIf
+    Next
   CompilerEndIf
   ProcedureReturn Path$
 EndProcedure

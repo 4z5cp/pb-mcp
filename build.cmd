@@ -17,6 +17,9 @@ set "PBC="
 if defined PUREBASIC_HOME if exist "%PUREBASIC_HOME%Compilers\pbcompiler.exe" set "PBC=%PUREBASIC_HOME%Compilers\pbcompiler.exe"
 if not defined PBC if defined PUREBASIC_HOME if exist "%PUREBASIC_HOME%\Compilers\pbcompiler.exe" set "PBC=%PUREBASIC_HOME%\Compilers\pbcompiler.exe"
 if not defined PBC if exist "%LOCALAPPDATA%\Programs\PureBasic\Compilers\pbcompiler.exe" set "PBC=%LOCALAPPDATA%\Programs\PureBasic\Compilers\pbcompiler.exe"
+if not defined PBC if exist "C:\Program Files\PureBasic\Compilers\pbcompiler.exe" set "PBC=C:\Program Files\PureBasic\Compilers\pbcompiler.exe"
+if not defined PBC if exist "C:\Program Files (x86)\PureBasic\Compilers\pbcompiler.exe" set "PBC=C:\Program Files (x86)\PureBasic\Compilers\pbcompiler.exe"
+if not defined PBC if exist "C:\PureBasic\Compilers\pbcompiler.exe" set "PBC=C:\PureBasic\Compilers\pbcompiler.exe"
 if not defined PBC (
     echo build.cmd: pbcompiler.exe not found - set PUREBASIC_HOME or install PB 6.40 under %%LOCALAPPDATA%%\Programs\PureBasic
     exit /b 1
