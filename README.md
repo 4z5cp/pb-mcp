@@ -2,10 +2,11 @@
 
 A native [PureBasic](https://www.purebasic.com/) implementation of a
 [Model Context Protocol](https://modelcontextprotocol.io) server that gives
-coding agents first-class PureBasic support: documentation search, real
-compiler syntax checks, and compile-and-run verification — all from a single
-native binary (`pbmcp.exe` on Windows, `pbmcp` on Linux) with no runtime
-dependencies (no Node, no npx).
+coding agents first-class PureBasic support: IDE context sync, documentation
+search, real compiler syntax checks, and compile-and-run verification — all
+from a single native binary (`pbmcp.exe` on Windows, `pbmcp` on Linux and
+macOS Universal `arm64` + `x86_64`) with no runtime dependencies (no Node, no
+npx).
 
 - MCP handshake p50 **27.6 ms**, RSS **15.6 MB** (Windows, verified 8/8 protocol cases on 6.40)
 - MCP handshake p50 **1.4 ms**, RSS **19.7 MB**, `pb_check` median 529 ms (Linux/WSL2, PB 6.41, 8 MB index)
@@ -18,9 +19,10 @@ dependencies (no Node, no npx).
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `pb_docs_search` | Search the PureBasic command reference. Returns command names, library, and one-line summaries. Optional `library` filter, `limit` (1–25, default 10).                                                              |
 | `pb_command`     | Full documentation for one command: exact syntax, parameters, return value, remarks, example, supported OS, related commands. Also resolves reference-page titles (Compiler Directives, Includes, migration guides, UserGuide) to their full-text URL.                                                        |
-| `pb_check`       | Syntax-check a `.pb` file with the **real compiler** (~350 ms). Returns structured errors with line numbers, high-confidence hints on common beginner errors, and always-on best-practice notes (missing `EnableExplicit`, `Global` inside procedures, `Goto`/`Gosub`). The file's project tree is staged to a bounded temporary workspace (see [Project staging](#project-staging)); originals are never modified.                                                                                                     |
-| `pb_run`         | Compile and run a console program, capturing stdout. Accepts `args[]` and `timeoutMs` (default 15000, max 60000). Console programs only; the program runs inside the staged copy with the entry file's directory as its working directory, so relative resources and executable-relative DLLs come from the copied project. Generated files are ephemeral and removed with the workspace. |
-| `pb_version`     | Report the server version, MCP protocol version, detected PureBasic compiler version + install path, and the docs-index version + build date + entry counts. Takes no arguments.                                     |
+| `pb_check`       | Syntax-check a `.pb` file with the **real compiler** (~350 ms). Automatically reads `; IDE Options` and optional `.pbp` project files (`useIdeOptions`, `projectFile`), and on macOS can also target a Windows PureBasic compiler inside Parallels (`target: "windows"`). Returns structured errors with line numbers, high-confidence hints on common beginner errors, and always-on best-practice notes. The file's project tree is staged to a bounded temporary workspace (see [Project staging](#project-staging)); originals are never modified. |
+| `pb_run`         | Compile and run a console program, capturing stdout. Accepts `args[]`, `timeoutMs` (default 15000, max 60000), `useIdeOptions`, `projectFile`, and `target` (`"macos"` or `"windows"` via Parallels on macOS). Console programs only; runs inside the staged copy with the entry file's directory as cwd. Generated files are ephemeral and removed with the workspace. |
+| `pb_version`     | Report the server version, MCP protocol version, detected PureBasic compiler version + install path, the docs-index version + counts, and on macOS the Parallels Desktop Windows VM status. Takes no arguments. |
+| `pb_ide_context` | Read the latest snapshot synced from PureBasic IDE via `pbmcp sync`: active file, main project file (`.pb`/`.pbp`), project root, cursor position, selected code, IDE compiler options, open files, and a numbered code window around the cursor (`contextLines`, `includeOpenFiles`). |
 
 The docs tools answer from a docs index built by the repo's Node tooling
 (see [Build from source](#build-from-source-including-the-json-index)).
@@ -28,12 +30,15 @@ The compiler tools (`pb_check`, `pb_run`) work without an index.
 
 ## Requirements
 
-- **Windows or Linux** (the server spawns the platform's native PureBasic compiler)
+- **Windows, Linux, or macOS** (the server spawns the platform's native PureBasic compiler; on macOS it can also target Windows PureBasic inside a running Parallels Desktop VM)
 - **PureBasic installed** — needed for `pb_check` / `pb_run`. Discovery order:
   - Windows: `PUREBASIC_HOME` → `Program Files (x86)` → `Program Files` →
     `C:\PureBasic` → `%LOCALAPPDATA%\Programs\PureBasic`
   - Linux: `PUREBASIC_HOME` → `~/purebasic` → `/opt/purebasic` →
     `/usr/local/purebasic` → `pbcompiler` on `PATH`
+  - macOS: `PBMCP_PB_COMPILER` → `PUREBASIC_HOME` → `/Applications/PureBasic*.app`
+    and `~/Applications/PureBasic*.app` (prefers matching CPU arch and newest
+    6.x version) → `pbcompiler` on `PATH`
 - **Node.js** — only to (re)build the docs index; the tooling lives in `tools/`.
   A prebuilt `index-*.json` or an embedded index needs no Node at all.
 - **Linux note**: the official PureBasic Linux compiler is a glibc ≥ 2.38
@@ -102,6 +107,38 @@ loads lazily on the first docs call (`PBMCP_PRELOAD=1` force-enables the
 background preload; known heap-corruption hazard — same note). Compiler
 discovery matches the table above; `PBMCP_OUT` overrides the output path
 on both OSes.
+
+### macOS (Universal Binary)
+
+On macOS, `build.sh` automatically discovers PureBasic `.app` bundles under
+`/Applications` and builds with `--thread --console` + ad-hoc `codesign`:
+
+    bash build.sh            # native arch binary (./pbmcp)
+    bash build.sh universal  # arm64 + x86_64 Universal Binary (requires both PB bundles)
+    bash build.sh check      # --check on the real tree
+    bash make-dist.sh        # assemble dist/ (auto-selects universal when both bundles exist)
+
+### PureBasic IDE integration (`pbmcp sync`)
+
+PureBasic IDE can push editor focus to `pbmcp` automatically via **Tools →
+Configure Tools**:
+
+- **On Save (`Cmd+S`)** — trigger `Source code saved`, command `/path/to/pbmcp`,
+  arguments `sync --event save --file "%FILE" --cursor %CURSOR --selection %SELECTION --word "%WORD" --project "%PROJECT"`,
+  options `Run hidden` and `Hide Tool from the Main menu`.
+- **Before Compile/Run (`F5`)** — trigger `Before Compile/Run`, arguments
+  `sync --event compile --file "%FILE" --compilefile "%COMPILEFILE" --cursor %CURSOR --selection %SELECTION --word "%WORD" --project "%PROJECT"`.
+
+The snapshot is written atomically to `~/.cache/purebasic-mcp/ide-context.json`
+(on macOS/Linux) and read by agents with `pb_ide_context`.
+
+### Parallels Desktop bridge (macOS → Windows VM)
+
+When running on macOS with Parallels Desktop, pass `target: "windows"` to
+`pb_check` or `pb_run` to compile or run against `pbcompiler.exe` inside your
+running Windows VM (default VM name `"Windows 11"`, override with
+`PBMCP_PARALLELS_VM`). Projects are staged under `~/.cache/purebasic-mcp/win-stage`
+so Windows sees them directly via `C:\Mac\Home` or `\\Mac\Home`.
 
 ## Project staging
 
@@ -247,7 +284,8 @@ shape under `"mcpServers"`. On Linux the command is e.g.
 
 (`pbmcp.exe` below; on Linux the binary is `pbmcp`)
 
-    pbmcp.exe                                      serve MCP over stdio (default)
+    pbmcp.exe                                      serve MCP over stdio (default; `serve` is an explicit alias)
+    pbmcp.exe sync [options]                       save PureBasic IDE focus/cursor/selection snapshot
     pbmcp.exe version                              server/protocol/PureBasic/docs-index versions (also `--version`, `-v`)
     pbmcp.exe scan <html> [<library> <relfile>]    parse one command page as JSON (test utility)
     pbmcp.exe test <file>                          replay a golden .jsonl session (test runner)
@@ -261,11 +299,19 @@ Protocol: MCP over stdio — JSON-RPC 2.0, newline-framed UTF-8,
 
 | Variable                     | Purpose                                                                                                   |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `PUREBASIC_HOME`             | Compiler install dir; discovery takes the newest install it finds otherwise                                |
-| `PUREBASIC_MCP_INDEX`        | Pin an explicit docs index file (overrides exe-dir/embedded discovery)                                     |
+| `PUREBASIC_HOME`             | Compiler install dir (or `.app` / `Contents/Resources` on macOS)                                           |
+| `PBMCP_PB_COMPILER`          | Explicit path to `pbcompiler` binary (macOS override)                                                      |
+| `PUREBASIC_MCP_INDEX`        | Pin an explicit docs index file (overrides exe-dir/embedded/cache discovery)                               |
+| `PUREBASIC_MCP_IDE_CONTEXT`  | Override path to `ide-context.json` used by `pbmcp sync` and `pb_ide_context`                              |
 | `PUREBASIC_MCP_METRICS`      | Redirect the JSONL metrics file                                                                            |
 | `PUREBASIC_MCP_NO_METRICS=1` | Disable metrics writes entirely                                                                            |
-| `PBMCP_PRELOAD`              | Serve-mode background docs-index preload. Default: on in thread-safe builds (`--thread` Linux), **off** on the non-thread-safe Windows build (lazy first-docs-call load; the overlap corrupts the heap). `0` forces it off everywhere; `1` force-enables it (known hazard on the Windows non-TS build) |
+| `PBMCP_PARALLELS_VM`         | Parallels VM name or UUID (default `"Windows 11"`)                                                         |
+| `PBMCP_PARALLELS_WIN_PB`     | Path to `pbcompiler.exe` inside the Windows VM (auto-probed otherwise)                                     |
+| `PBMCP_PARALLELS_WIN_SHARE`  | Windows share path mapping `$HOME` (default auto `C:\Mac\Home` or `\\Mac\Home`)                           |
+| `PBMCP_PARALLELS_MAC_SHARE`  | macOS directory shared with Windows (default `$HOME`)                                                      |
+| `PBMCP_PARALLELS_STAGE_DIR`  | Shared staging directory for `target: "windows"` (default `~/.cache/purebasic-mcp/win-stage`)              |
+| `PBMCP_PARALLELS_DISABLE=1`  | Disable Parallels status probing in `pb_version` / `pbmcp version`                                         |
+| `PBMCP_PRELOAD`              | Serve-mode background docs-index preload. Default: on in thread-safe builds (`--thread` Linux/macOS), **off** on the non-thread-safe Windows build (lazy first-docs-call load; the overlap corrupts the heap). `0` forces it off everywhere; `1` force-enables it (known hazard on the Windows non-TS build) |
 
 The metrics file defaults to `<cache>/purebasic-mcp/metrics.jsonl`, where
 `<cache>` is `%LOCALAPPDATA%` on Windows and `${XDG_CACHE_HOME:-~/.cache}`
@@ -307,11 +353,12 @@ untouched — only the docs tools report the missing-index hint.
 
 ## Tests
 
-    node test/run_tests.mjs       # full acceptance suite: framing + multibyte,
-                                  # protocol, docs tools, pb_check, pb_run,
-                                  # metrics, wiring, missing-index UX, scanner
-    node --test test/project.test.mjs   # project staging/safety/runtime (focused)
-    node --test test/http.test.mjs      # HTTP protocol/security/integration (focused)
+    node test/run_tests.mjs             # full acceptance suite
+    node --test test/project.test.mjs   # project staging/safety/runtime
+    node --test test/ide_options.test.mjs # ; IDE Options and .pbp parsing
+    node --test test/ide_context.test.mjs # pbmcp sync + pb_ide_context
+    node --test test/parallels.test.mjs   # Parallels bridge (set PBMCP_TEST_PARALLELS=1 for live VM)
+    node --test test/http.test.mjs        # HTTP protocol/security/integration
 
 Set `PBMCP_EXE` to test a build elsewhere (e.g. `test/out_version/`) — the
 repo-root exe is locked while a live server runs on it.
@@ -323,18 +370,21 @@ exercise the primary branch.
 
 ## Layout
 
-    src/main.pb        entry, arg parse (serve | http | version | scan | test)
-    src/console.pb     WriteLine (UTF-8, LF-framed), RunFile, byte-level RunStdin
-    src/jsonrpc.pb     request parse, response/error builders, transport sink, id copy
-    src/config.pb      PB home discovery, /VERSION detect, capability flags, cache dir
-    src/metrics.pb     JSONL metrics (frozen record shape), error-bucket classifier
-    src/docs_index.pb  docs index cache + search + lookup + did-you-mean
-    src/html_scan.pb   native HTML scanner + `scan` mode
-    src/pbdocs-index.json   embedded docs index (DataSection; placeholder = empty valid index)
-    src/tool_check.pb  shared compiler pipeline (staging, spawn/capture, diagnostics) + pb_check
-    src/tool_run.pb    pb_run (staged compile/run, timeout, tree-kill)
-    src/tools.pb       tool registry, tools/list schemas, docs tool handlers
-    src/http.pb        bounded authenticated loopback Streamable HTTP adapter
+    src/main.pb            entry, arg parse (serve | sync | http | version | scan | test | _pgexec)
+    src/console.pb         WriteLine (UTF-8, LF-framed), RunFile, byte-level RunStdin
+    src/jsonrpc.pb         request parse, response/error builders, transport sink, id copy
+    src/config.pb          PB home discovery, /VERSION detect, capability flags, cache dir
+    src/ide_options.pb     parser for '; IDE Options' trailers and .pbp XML targets
+    src/metrics.pb         JSONL metrics (frozen record shape), error-bucket classifier
+    src/docs_index.pb      docs index cache + search + lookup + did-you-mean
+    src/html_scan.pb       native HTML scanner + `scan` mode
+    src/pbdocs-index.json  embedded docs index (DataSection; placeholder = empty valid index)
+    src/tool_check.pb      shared compiler pipeline (staging, spawn/capture, diagnostics) + pb_check
+    src/tool_run.pb        pb_run (staged compile/run, timeout, tree-kill)
+    src/ide_context.pb     PureBasic IDE hook (`pbmcp sync`) and `pb_ide_context` handler
+    src/parallels_bridge.pb macOS <-> Parallels Desktop Windows PureBasic bridge
+    src/tools.pb           tool registry, tools/list schemas, docs + version handlers
+    src/http.pb            bounded authenticated loopback Streamable HTTP adapter
     tools/lint_encoding.ps1   build-time encoding gate (Windows)
     tools/lint_encoding.sh    build-time encoding gate (Linux; same BOM rule)
     build.sh / make-dist.sh   Linux build + packaging (build.cmd / make-dist.cmd ports)

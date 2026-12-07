@@ -4,6 +4,35 @@ Notable changes to pbmcp. The server version lives in `src/jsonrpc.pb`
 (`#SERVER_VERSION$`); every rebuild stamps its compile date automatically
 (`pbmcp version` / the `pb_version` tool report both).
 
+## 0.5.0
+
+### Added
+
+- **macOS support and Universal Binary** — native `#PB_OS_MacOS` support in
+  `config.pb`, `console.pb`, `main.pb`, and `tool_check.pb` (`_dup`/non-buffered
+  `_write` stdout, `lstat`/`lstat$INODE64`, `/var`/`/tmp` canonicalization,
+  built-in `_pgexec` process-group isolation), plus `bash build.sh universal`
+  to combine `arm64` and `x86_64` into one ad-hoc signed Universal Binary.
+- **PureBasic IDE context hook (`pbmcp sync` + `pb_ide_context`)** — new
+  `src/ide_context.pb` captures active file, main `.pb`/`.pbp` file, project
+  root, open tabs, cursor, selection, and IDE options into an atomic
+  `ide-context.json` snapshot; `pb_ide_context` exposes it with a numbered
+  code window around the cursor and translates Parallels `\\Mac\Home\...`
+  paths back to macOS.
+- **Automatic `; IDE Options` and `.pbp` parsing** — new `src/ide_options.pb`
+  parses `; IDE Options` trailers and `.pbp` target XML settings so `pb_check`
+  and `pb_run` apply `--thread`/`/THREAD`, `--subsystem`, `--linenumbering`,
+  `--optimizer`, `--console`, `--constant`, and Windows flags automatically
+  (controlled via `useIdeOptions` and `projectFile`).
+- **Parallels Desktop bridge (macOS → Windows VM)** — new
+  `src/parallels_bridge.pb` adds `target: "windows"` to `pb_check` and
+  `pb_run`, staging into `~/.cache/purebasic-mcp/win-stage` and running
+  Windows `pbcompiler.exe` and compiled `.exe` binaries via `prlctl`.
+  `pb_version` and `pbmcp version` report VM and compiler status.
+- **Cache-directory docs-index fallback** — when the embedded index is an
+  empty placeholder and no `index-*.json` sits next to the binary, `docs_index.pb`
+  falls back to the newest `index-*.json` in `ConfigCacheDir()`.
+
 ## 0.4.0
 
 ### Added

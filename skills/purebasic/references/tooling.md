@@ -17,11 +17,11 @@ token-handling, and client compatibility details.
 
 ## Compile and run
 
-- `pb_check` compiles a temporary copy of the main source file and does not modify the project. Use it after each coherent edit batch; isolate a change sooner when needed to diagnose a failure.
+- `pb_ide_context` reads the latest PureBasic IDE snapshot saved by `pbmcp sync` (active file, main project file, project root, cursor line/column, selected code, open tabs, and IDE compiler settings).
+- `pb_check` compiles a temporary copy of the main source file and does not modify the project. Use it after each coherent edit batch; isolate a change sooner when needed to diagnose a failure. Both `pb_check` and `pb_run` automatically read `; IDE Options` trailers and optional `projectFile` (`.pbp`) settings (`useIdeOptions` defaults to `true`), including thread-safe (`--thread` / `/THREAD`), subsystem, optimizer, and compile-time constants. On macOS with Parallels Desktop, pass `target: "windows"` to check or run Windows-specific code in the configured Windows VM.
 - `pb_run` compiles and executes a console program. Use it only for bounded, noninteractive tests. Do not run a GUI, screen/keyboard loop, or a program waiting for user input; it may block until timeout. Record observed output and exit status.
 - `pb_check` and `pb_run` stage the selected project tree into a bounded temporary workspace, so portable relative `XIncludeFile`s resolve like a native build. Pass `projectRoot` when the project reaches outside the entry file's directory (for example a parent-relative include); the default root is the entry file's parent. Symlinks/junctions, dangling links, oversized trees, and special entries are rejected with an actionable error — keep regular files inside the chosen root. `pb_run` executes inside the staged copy with the entry directory as cwd, so executable-relative DLL/assets lookups work; files the program writes are ephemeral and removed with the workspace, and nothing is copied back to the original tree.
 - Prefer MCP over invoking `pbcompiler` through shells where argument translation may alter compiler switches. Use another compiler route only when MCP cannot verify the project and the alternative is safe and available.
-- The MCP `pb_check`/`pb_run` interface exposes no thread-safe compiler option. Code that uses threads must be verified with the project's native thread-safe build (`/THREAD` on Windows, `--thread` on Linux); a plain MCP execution does not verify thread-safe behavior. MCP checks remain useful for syntax and non-threaded logic.
 
 ## Failures and unavailable tools
 

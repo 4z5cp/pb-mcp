@@ -2,7 +2,7 @@
 
 This bundle is self-contained: one MCP server executable plus the companion
 agent skill. No Node, no npx, no installer. The binary is `pbmcp.exe` on
-Windows, `pbmcp` on Linux.
+Windows, `pbmcp` on Linux and macOS (Universal `arm64` + `x86_64`).
 
     pbmcp[.exe]                    the MCP server (stdio, JSON-RPC 2.0; optional
                                    HTTP serve mode, see step 3)
@@ -21,13 +21,15 @@ or ask the agent to call its `pb_version` tool once connected.
 
 ## 1. Requirements
 
-- **Windows or Linux** (the server spawns the platform's native PureBasic
-  compiler).
+- **Windows, Linux, or macOS** (the server spawns the platform's native PureBasic
+  compiler; macOS can also target Windows PureBasic inside Parallels Desktop).
 - **PureBasic installed** — required for `pb_check` / `pb_run`. Found via:
   - Windows: `PUREBASIC_HOME`, `Program Files (x86)`, `Program Files`,
     `C:\PureBasic`, or `%LOCALAPPDATA%\Programs\PureBasic`
   - Linux: `PUREBASIC_HOME`, `~/purebasic`, `/opt/purebasic`,
     `/usr/local/purebasic`, or `pbcompiler` on `PATH`
+  - macOS: `PBMCP_PB_COMPILER`, `PUREBASIC_HOME`, `/Applications/PureBasic*.app`,
+    `~/Applications/PureBasic*.app`, or `pbcompiler` on `PATH`
 - **Linux caveat**: the official PureBasic Linux compiler needs
   **glibc ≥ 2.38** (Ubuntu 24.04 or newer, Debian 13+, current Fedora/Arch).
   On older distros the server itself still runs (build it from source with
@@ -63,8 +65,47 @@ Claude Desktop — `%APPDATA%\Claude\claude_desktop_config.json`:
 ```
 
 Cursor — `~/.cursor/mcp.json`, same `{"command": ..., "args": []}` shape under
-`"mcpServers"`. On Linux the command is e.g. `/home/you/dist/pbmcp`. Restart
-the client after editing.
+`"mcpServers"`. On Linux or macOS the command is e.g. `/home/you/dist/pbmcp`.
+Restart the client after editing.
+
+Antigravity CLI (`agy`) — `~/.gemini/config/mcp_config.json` (macOS example):
+
+```json
+{
+  "mcpServers": {
+    "purebasic": {
+      "command": "/path/to/pbmcp",
+      "args": ["serve"],
+      "env": {
+        "PBMCP_PARALLELS_VM": "Windows 11"
+      }
+    }
+  }
+}
+```
+
+### PureBasic IDE hooks (`pbmcp sync`)
+
+Open **Tools → Configure Tools** in the PureBasic IDE and add:
+
+1. **Sync on Save** (`Source code saved`):
+   - Commandline: `/path/to/pbmcp`
+   - Arguments: `sync --event save --file "%FILE" --cursor %CURSOR --selection %SELECTION --word "%WORD" --project "%PROJECT"`
+   - Check `Run hidden` and `Hide Tool from the Main menu`.
+2. **Sync before Compile/Run** (`Before Compile/Run`):
+   - Commandline: `/path/to/pbmcp`
+   - Arguments: `sync --event compile --file "%FILE" --compilefile "%COMPILEFILE" --cursor %CURSOR --selection %SELECTION --word "%WORD" --project "%PROJECT"`
+   - Check `Run hidden` and `Hide Tool from the Main menu`.
+3. **Optional manual sync** (`Menu or Shortcut`, e.g. `Cmd+Option+S`):
+   - Arguments: `sync --event manual --file "%FILE" --tempfile "%TEMPFILE" --cursor %CURSOR --selection %SELECTION --word "%WORD" --project "%PROJECT"`
+   - Captures unsaved editor selections into `~/.cache/purebasic-mcp/ide-context.json`.
+
+### Optional: Parallels Desktop Windows VM (macOS)
+
+Keep your Parallels Windows VM running (default `"Windows 11"`, override via
+`PBMCP_PARALLELS_VM`). Agents can then pass `target: "windows"` to `pb_check`
+or `pb_run` to test Windows APIs and Windows-only compiler options (`/XP`,
+`/DPIAWARE`, `/DLL`) using `pbcompiler.exe` inside the VM.
 
 ## 3. Optional: authenticated HTTP and HTTPS gateway
 

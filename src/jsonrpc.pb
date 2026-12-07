@@ -16,7 +16,7 @@ Global gHttpMode.i = #False
 Global gHttpAllowCompilerTools.i = #False
 Global gHttpCapturedResponse.s = ""
 #SERVER_NAME$      = "purebasic-mcp-pb"
-#SERVER_VERSION$   = "0.4.0"   ; 0.4.0: Streamable HTTP transport (pbmcp http), project staging for pb_check/pb_run, preload default off on non-TS builds
+#SERVER_VERSION$   = "0.5.0"   ; 0.5.0: macOS Universal Binary, pbmcp sync / pb_ide_context, ; IDE Options & .pbp flags, Parallels Windows bridge
 
 ; serverInfo.version and the version CLI line share ServerVersionFull().
 ; The build stamp is the COMPILE date (#PB_Compiler_Date): a PB constant

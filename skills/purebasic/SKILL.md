@@ -8,6 +8,8 @@ description: PureBasic 6.40 coding conventions with MCP documentation, compilati
 Write PureBasic, not Visual Basic, not FreeBASIC. Target PureBasic 6.40.
 When version compatibility matters, confirm the compiler and documentation
 index with `pb_version`; do not assume they match the target.
+When working alongside PureBasic IDE, call `pb_ide_context` to inspect the
+active file, main `.pb`/`.pbp` entry, cursor position, and selected code.
 Before writing PureBasic, use `pb_docs_search` to locate real commands.
 Before any unfamiliar call, confirm exact syntax and flags with `pb_command`.
 Run `pb_check` after each coherent edit batch, before execution or delivery;
