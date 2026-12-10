@@ -678,9 +678,11 @@ Procedure.i HttpServe(Port.i)
     ProcedureReturn #False
   EndIf
   Protected event.i, client.i
+  Protected lastActivityAt.q = ElapsedMilliseconds()
   Repeat
     event = NetworkServerEvent(server)
     While event <> #PB_NetworkEvent_None
+      lastActivityAt = ElapsedMilliseconds()
       client = EventClient()
       Select event
         Case #PB_NetworkEvent_Connect
@@ -693,7 +695,13 @@ Procedure.i HttpServe(Port.i)
       event = NetworkServerEvent(server)
     Wend
     HttpExpireConnections()
-    Delay(2)
+    ; Sleep longer when idle to cut background CPU wakeups while keeping
+    ; 2 ms latency during active traffic or open connections.
+    If ListSize(gHttpConnections()) > 0 Or ElapsedMilliseconds() - lastActivityAt < 2000
+      Delay(2)
+    Else
+      Delay(25)
+    EndIf
   ForEver
   FreeMemory(scratch)
   CloseNetworkServer(server)
