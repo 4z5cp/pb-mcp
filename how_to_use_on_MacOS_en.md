@@ -86,6 +86,90 @@ Add the MCP server to your global `~/.gemini/config/mcp_config.json` file (set `
 
 > **Tip:** To give `agy` built-in PureBasic coding rules, copy `skills/purebasic` (or `dist/skills/purebasic`) into your user skills folder (`~/.gemini/config/skills/purebasic`).
 
+### Shared Single-Process Mode for Multiple Agents (`pbmcp http` + `launchd`)
+
+In standard stdio mode (`"command": ...`, `"args": ["serve"]`), `agy` spawns a dedicated `pbmcp serve` process for every open agent (for example, 8 agents → 8 processes) because `stdin`/`stdout` pipes cannot be shared. If you keep many agents open at once, you can run **one shared background process** (`pbmcp http`) via macOS `launchd` and point all agents to `http://127.0.0.1:6817/mcp`.
+
+1. **Generate a bearer token and create `~/.config/purebasic-mcp/http-auth.json`:**
+   ```bash
+   mkdir -p ~/.config/purebasic-mcp ~/.cache/purebasic-mcp
+   chmod 700 ~/.config/purebasic-mcp
+   python3 -c '
+   import hashlib, json, secrets
+   t = secrets.token_hex(32)
+   with open("/Users/<your-user>/.config/purebasic-mcp/http-auth.json", "w") as f:
+       json.dump({"clients": [{"id": "local-agy", "tokenSha256": hashlib.sha256(t.encode()).hexdigest()}]}, f, indent=2)
+   print("Bearer token (paste into mcp_config.json):", t)
+   '
+   chmod 600 ~/.config/purebasic-mcp/http-auth.json
+   ```
+   *(Replace `/Users/<your-user>` with your macOS home directory and copy the printed 64-hex token into `mcp_config.json` in step 3.)*
+
+2. **Create and load the LaunchAgent `~/Library/LaunchAgents/com.purebasic.pbmcp.plist`:**
+   ```xml
+   <?xml version="1.0" encoding="UTF-8"?>
+   <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+   <plist version="1.0">
+   <dict>
+     <key>Label</key>
+     <string>com.purebasic.pbmcp</string>
+     <key>ProgramArguments</key>
+     <array>
+       <string>/usr/local/bin/pbmcp</string>
+       <string>http</string>
+       <string>--port</string>
+       <string>6817</string>
+       <string>--auth-file</string>
+       <string>/Users/<your-user>/.config/purebasic-mcp/http-auth.json</string>
+       <string>--allow-compiler-tools</string>
+     </array>
+     <key>EnvironmentVariables</key>
+     <dict>
+       <key>HOME</key>
+       <string>/Users/<your-user></string>
+       <key>PATH</key>
+       <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+       <key>PBMCP_PARALLELS_VM</key>
+       <string>Windows 11</string>
+     </dict>
+     <key>RunAtLoad</key>
+     <true/>
+     <key>KeepAlive</key>
+     <true/>
+     <key>StandardOutPath</key>
+     <string>/Users/<your-user>/.cache/purebasic-mcp/http.stdout.log</string>
+     <key>StandardErrorPath</key>
+     <string>/Users/<your-user>/.cache/purebasic-mcp/http.stderr.log</string>
+   </dict>
+   </plist>
+   ```
+   Validate and start the service:
+   ```bash
+   plutil -lint ~/Library/LaunchAgents/com.purebasic.pbmcp.plist
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.purebasic.pbmcp.plist
+   ```
+
+3. **Switch `~/.gemini/config/mcp_config.json` to local Streamable HTTP:**
+   ```json
+   {
+     "mcpServers": {
+       "purebasic": {
+         "url": "http://127.0.0.1:6817/mcp",
+         "headers": {
+           "Authorization": "Bearer <your-64-hex-token>"
+         }
+       }
+     }
+   }
+   ```
+   Restart any open `agy` sessions so every agent connects to the single shared `pbmcp http` process.
+
+- **Restarting after upgrading `pbmcp`:**
+  ```bash
+  launchctl kickstart -k gui/$(id -u)/com.purebasic.pbmcp
+  ```
+- **Shared-process caveat:** docs lookups, `pb_check`, `pb_run`, and `pb_ide_context` work independently across agents, whereas `pb_debug_start`/`pb_debug_stop` tracks one active debug session per server process, so avoid running two debug sessions at the same time from different agents.
+
 ---
 
 ## 3. Setting Up the IDE Context Hooks (`pbmcp sync`)

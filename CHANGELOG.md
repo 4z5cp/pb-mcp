@@ -78,6 +78,11 @@ Notable changes to pbmcp. The server version lives in `src/jsonrpc.pb`
 - **Main-thread `ConfigInit()` before background preload** — `src/main.pb`
   completes PureBasic path and version discovery on the main thread before
   spawning the background docs preload worker.
+- **Adaptive idle sleep in `pbmcp http`** — `src/http.pb` uses a 2 ms poll
+  interval while connections are open or traffic was recent (< 2 s) and backs
+  off to 25 ms when idle to reduce background CPU wakeups for long-running
+  daemons; `how_to_use_on_MacOS_en.md` and `how_to_use_on_MacOS_ru.md` now
+  document running one shared `pbmcp http` service via macOS `launchd`.
 
 ### Fixed
 

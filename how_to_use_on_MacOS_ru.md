@@ -86,6 +86,90 @@ pbmcp index --source "/Applications/PureBasic 6.41 arm64.app/Contents/Resources/
 
 > **Совет:** Чтобы в `agy` сразу действовали правила PureBasic-разработки, скопируйте папку `skills/purebasic` (или `dist/skills/purebasic`) в каталог пользовательских скиллов (`~/.gemini/config/skills/purebasic`).
 
+### Один общий процесс для нескольких агентов (`pbmcp http` + `launchd`)
+
+В стандартном stdio-режиме (`"command": ...`, `"args": ["serve"]`) клиент `agy` запускает отдельный экземпляр `pbmcp serve` для каждого открытого агента (например, 8 агентов → 8 процессов), потому что `stdin`/`stdout` нельзя расшарить между процессами. Если вы держите открытыми сразу много агентов, можно запустить **один общий фоновый процесс** `pbmcp http` через macOS `launchd` и подключить к нему все агенты по локальному HTTP (`127.0.0.1:6817`).
+
+1. **Создайте Bearer-токен и файл авторизации `~/.config/purebasic-mcp/http-auth.json`:**
+   ```bash
+   mkdir -p ~/.config/purebasic-mcp ~/.cache/purebasic-mcp
+   chmod 700 ~/.config/purebasic-mcp
+   python3 -c '
+   import hashlib, json, secrets
+   t = secrets.token_hex(32)
+   with open("/Users/<your-user>/.config/purebasic-mcp/http-auth.json", "w") as f:
+       json.dump({"clients": [{"id": "local-agy", "tokenSha256": hashlib.sha256(t.encode()).hexdigest()}]}, f, indent=2)
+   print("Bearer token (сохраните в mcp_config.json):", t)
+   '
+   chmod 600 ~/.config/purebasic-mcp/http-auth.json
+   ```
+   *(Замените `/Users/<your-user>` на ваш реальный домашний каталог, а выведенную 64-символьную hex-строку подставьте в конфиг `agy` на шаге 3.)*
+
+2. **Создайте и загрузите LaunchAgent `~/Library/LaunchAgents/com.purebasic.pbmcp.plist`:**
+   ```xml
+   <?xml version="1.0" encoding="UTF-8"?>
+   <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+   <plist version="1.0">
+   <dict>
+     <key>Label</key>
+     <string>com.purebasic.pbmcp</string>
+     <key>ProgramArguments</key>
+     <array>
+       <string>/usr/local/bin/pbmcp</string>
+       <string>http</string>
+       <string>--port</string>
+       <string>6817</string>
+       <string>--auth-file</string>
+       <string>/Users/<your-user>/.config/purebasic-mcp/http-auth.json</string>
+       <string>--allow-compiler-tools</string>
+     </array>
+     <key>EnvironmentVariables</key>
+     <dict>
+       <key>HOME</key>
+       <string>/Users/<your-user></string>
+       <key>PATH</key>
+       <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+       <key>PBMCP_PARALLELS_VM</key>
+       <string>Windows 11</string>
+     </dict>
+     <key>RunAtLoad</key>
+     <true/>
+     <key>KeepAlive</key>
+     <true/>
+     <key>StandardOutPath</key>
+     <string>/Users/<your-user>/.cache/purebasic-mcp/http.stdout.log</string>
+     <key>StandardErrorPath</key>
+     <string>/Users/<your-user>/.cache/purebasic-mcp/http.stderr.log</string>
+   </dict>
+   </plist>
+   ```
+   Проверьте и запустите сервис:
+   ```bash
+   plutil -lint ~/Library/LaunchAgents/com.purebasic.pbmcp.plist
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.purebasic.pbmcp.plist
+   ```
+
+3. **Переключите `~/.gemini/config/mcp_config.json` на локальный HTTP:**
+   ```json
+   {
+     "mcpServers": {
+       "purebasic": {
+         "url": "http://127.0.0.1:6817/mcp",
+         "headers": {
+           "Authorization": "Bearer <your-64-hex-token>"
+         }
+       }
+     }
+   }
+   ```
+   После обновления файла перезапустите открытые сессии `agy` — все агенты подключатся к одному процессу `pbmcp http`.
+
+- **Перезапуск после обновления бинарника:**
+  ```bash
+  launchctl kickstart -k gui/$(id -u)/com.purebasic.pbmcp
+  ```
+- **Ограничение общего процесса:** все инструменты справки, `pb_check`, `pb_run` и `pb_ide_context` полностью изолированы между агентами, а вот живая отладочная сессия (`pb_debug_start`/`pb_debug_stop`) у одного HTTP-сервера одна — не запускайте два отладчика параллельно из разных агентов.
+
 ---
 
 ## 3. Настройка «глаз» агента в PureBasic IDE (`pbmcp sync`)
